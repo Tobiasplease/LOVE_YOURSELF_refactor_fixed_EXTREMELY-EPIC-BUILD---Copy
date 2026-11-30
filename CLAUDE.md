@@ -24,7 +24,7 @@ python machine.py     # or ./run_38.sh (explicit pin, same result)
 
 # Run with configuration overrides
 python machine.py --config_override config/debug_config.json
-python machine.py --config_override config/qwen_experiment.json
+python machine.py --config_override config/debug_captions_only.json
 
 # Debug tools
 python debug/log_viewer.py
@@ -43,7 +43,7 @@ flake8 . --max-line-length=150
 
 ## Architecture Overview
 
-An AI-powered interactive mirror system. A camera observes a space, a vision-language model (Qwen3.5 via a patched llama-server — the sole inference backend) generates captions, and these drive mood analysis, physical outputs (servo, CNC arm), and periodic drawing generation (ComfyUI). The system is structured as a threaded Python application.
+An AI-powered interactive mirror system. A camera observes a space, a vision-language model (Qwen3.8-27B via llama-server — the sole inference backend) generates captions, and these drive mood analysis, physical outputs (servo, CNC arm), and periodic drawing generation (ComfyUI). The system is structured as a threaded Python application.
 
 **`docs/runtime-map.md` is the maintained source of truth for what is actually live at runtime.** Update it whenever wiring changes. Historical/superseded plan docs live in `docs/archive/` — do not trust them against current code.
 
@@ -53,7 +53,7 @@ Any variable in `config/config.py` can be overridden at runtime via a JSON file:
 
 ```bash
 python machine.py --config_override config/debug_config.json    # Fast intervals for development
-python machine.py --config_override config/qwen_experiment.json  # Qwen2.5-VL model settings
+python machine.py --config_override config/qwen_experiment.json  # STALE (Ollama-era: sets MODEL_NAME qwen2.5vl:7b)
 ```
 
 Platform-specific overrides in `config/gpu-peon/`, `config/impostor-bot-win/`, `config/jbe-osx/`.
@@ -61,14 +61,15 @@ Platform-specific overrides in `config/gpu-peon/`, `config/impostor-bot-win/`, `
 ### Core Components
 
 - **machine.py**: Main entry point. Starts all threads, registers hooks, owns the main loop.
-- **config/**: Centralized config system (`config.py`, `loader.py`, `model_settings.py`)
-- **perception/**: Computer vision — face detection (OpenCV DNN), object detection (YOLO), spatial memory
+- **config/**: Centralized config system (`config.py`, `loader.py`)
+- **perception/**: Computer vision — face detection (OpenCV DNN), object detection (YOLO), open-vocab detection, spatial registry, presence adjudication
 - **captioner/**: AI captioning pipeline — the core of the system:
   - `captioner.py`: Main captioner class (MemoryMixin base in `memory.py`), runs caption/awakening/environmental cycles; salience assessment gates prompt interiority
   - `reflection.py`: Reflection loop — long-form thought on rotating subjects every ~20 quiet minutes, stored in ChromaDB
   - `semantic_memory.py`: ChromaDB-backed concept ledger (observations, reflections, familiarity)
-  - `memory.py`: MemoryMixin — session memory, identity tracking, activation network integration
-  - `activation_memory.py`: Activation-spreading memory network for concept recall and boredom scoring
+  - `memory.py`: MemoryMixin — session memory, identity tracking, boredom from concept metadata
+  - `tedium.py` / `attention.py`: repetition pressure with discharge, and room attention earned by what the eyes find
+  - `durable_ledger.py` / `event_memory.py`: durable self-facts and code-attested events
   - `context_compression.py`: Compresses recent captions into evolving baseline context (every N captions via background thread)
   - `frame_buffer.py`: Rolling frame + detection-snapshot buffer feeding the caption loop
   - `model_wrapper.py`: Vision-model API wrapper (llama-server)
@@ -95,12 +96,11 @@ Platform-specific overrides in `config/gpu-peon/`, `config/impostor-bot-win/`, `
   - `caption_display.py`: Display formatting for captions
   - `nlp.py`: spaCy singleton (consumed by perception/vocab_promotion)
   - `progress_bar.py`, `error_tracking.py`: Dev utilities
-- **labs/warp-fix-lab/**: Experimental drawing warp correction scripts (not integrated)
 
 ### Key Architecture Patterns
 
 1. **Threaded Processing**: Camera, caption, and compression each run in separate threads
-2. **Activation Memory System**: Concepts extracted from captions feed an activation network; novelty drives prompt-mode selection, boredom drives caption sampling (temperature/length)
+2. **Concept Ledger + Boredom**: Captions are matched to concepts in ChromaDB (`semantic_memory.py`); boredom is computed in `MemoryMixin.observe` from concept metadata and drives caption sampling (`CAPTION_TEMP_BORED`). The activation network was retired Aug 30 2026 — see the dead register in `docs/runtime-map.md`
 3. **Context Compression**: Every N captions, a background thread compresses recent observations into a rolling `baseline_context` string, injected into system prompts
 4. **Prompt Mode Routing**: `build_simple_caption_prompt` selects a mode (relational/observational/workspace/introspective/awakening) based on activation state; mode determines prompt content
 5. **Stream Drawing Pipeline**: `stream_drawing_analysis` (sole pipeline since Aug 19) — stocktake → sighted intent in the machine's voice → mechanical render; triggered by the desire/drive system in `drawing/drawing.py`
@@ -109,7 +109,7 @@ Platform-specific overrides in `config/gpu-peon/`, `config/impostor-bot-win/`, `
 
 ### External Dependencies
 
-- **Inference backend** (single, since July 2026): patched llama.cpp llama-server at http://localhost:8080 with Qwen3.5 video support (Conv3D super-frames) and assistant prefill; managed by `utils/llama_server.py`. ALL calls (captions, reflections, compression, drawing analysis) run on the one loaded model (`MODEL_NAME` label, weights from `LLAMA_MODEL_PATH`). Ollama + mistral-nemo were retired.
+- **Inference backend** (single, since July 2026): llama.cpp llama-server at http://localhost:8080 with multi-frame video and assistant prefill; managed by `utils/llama_server.py`. Primary model is Qwen3.8-27B (since Aug 19 2026); each arm pins its own server build and weights in `run_38.sh` / `run_27b.sh` / `run_9b.sh` — see `docs/runtime-map.md` for what is live. ALL calls (captions, reflections, compression, drawing analysis) run on the one loaded model (`MODEL_NAME` label, weights from `LLAMA_MODEL_PATH`). Ollama + mistral-nemo were retired.
 - **ComfyUI (Optional)**: AI image generation at http://localhost:8188
 - **OpenCV DNN Models**: `models/deploy.prototxt` + `models/res10_300x300_ssd_iter_140000.caffemodel`
 - **YOLO Models**: `models/yolov8n.pt` default (`yolov8m.pt` at repo root also available)
@@ -147,7 +147,7 @@ The `debug/` folder has standalone component tests and calibration tools. Notabl
 - `test_comfy.py`: Test ComfyUI workflow execution
 - `centerline_settings_explorer.py`: SVG centerline processing configuration
 - `test_caption_flow.py`: Caption pipeline inspection
-- `test_drawing_introspection.py`, `test_multi_step_drawing.py`: Drawing pipeline tests
+- `test_drawing_introspection.py`, `test_drawing_drive.py`: Drawing pipeline and desire-trigger tests
 - `servo_calibration_tool.py`, `test_left_arm_servos.py`: Servo/arm calibration
 - `reset_cnc_state.py`: Reset CNC state after a stalled job
 
