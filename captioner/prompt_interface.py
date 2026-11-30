@@ -1,111 +1,110 @@
 """
-Centralized prompt interface - all prompt logic consolidated here.
-This replaces the scattered prompt logic across model_wrapper.py and prompts.py.
+Prompt interface for the drawing pipeline.
+The caption-side layer that used to live here (build_caption_prompt_with_options
+and friends) was dead — the live caption loop calls prompts.build_simple_caption_prompt
+directly. Removed Aug 30 2026 (git history keeps it).
 """
 
-import os
 import random
 from typing import Optional
+
 from config import config
 
-# from config.config import OLLAMA_TIMEOUT_REFLECTION
-from config.model_settings import get_model_options
-from .prompts import build_simple_caption_prompt, build_environmental_caption_prompt, build_reflection_prompt, build_drawing_prompt
+from .prompts import DRAWING_SYSTEM_PROMPT
 
 
 class PromptInterface:
-    """Centralized interface for all prompt building and preparation."""
+    """Interface for building the drawing prompt and its model options."""
 
     def __init__(self, model_name: str | None = None):
-        self.model_name = model_name or config.OLLAMA_MODEL
+        self.model_name = model_name or config.MODEL_NAME
 
-    def build_caption_prompt_with_options(self, memory_ref, image_path: str, *, flowing: bool = True, first_time: bool = False):
-        """Build caption prompt and prepare all options for API call."""
-        if not os.path.exists(image_path):
-            return None, None, None
-
-        # Build the prompt based on context
-        if first_time:
-            if memory_ref:
-                session_gap = getattr(memory_ref, "last_session_gap", None)
-                prompt = build_environmental_caption_prompt(
-                    memory_ref,
-                    mood=getattr(memory_ref, "current_mood", 0.5),
-                    boredom=getattr(memory_ref, "boredom", 0.0),
-                    novelty=getattr(memory_ref, "novelty_score", 0.5),
-                    last_session_gap=session_gap,
-                )
-            else:
-                prompt = "What do I perceive as I awaken to consciousness for the first time?"
-        elif flowing and memory_ref:
-            # Inject contexts from compression system
-            emotional_context = self._get_emotional_context()
-            baseline_context = self._get_baseline_context()
-
-            prompt = build_simple_caption_prompt(
-                memory_ref, getattr(memory_ref, "current_mood_vector", (0.5, 0.0, 0.0)), getattr(memory_ref, "last_caption", None)
-            )
-
-            # Add contexts if available
-            context_parts = []
-            if baseline_context:
-                context_parts.append(baseline_context)
-            if emotional_context:
-                context_parts.append(emotional_context)
-
-            if context_parts:
-                context_string = "\n\n".join(context_parts)
-                prompt = f"{context_string}\n\n{prompt}"
-        else:
-            prompt = "Describe this image."
-
-        # Prepare model options with variation settings
-        model_options = self._get_base_model_options()
-        model_options["seed"] = random.randint(1, 1000000)
-        model_options.update({"temperature": 1.5, "top_p": 0.7, "repeat_penalty": 1.5, "top_k": 20})
-
-        # Return prompt, options, and system prompt
-        return prompt, model_options, config.SYSTEM_PROMPT
-
-    def build_reflection_prompt_with_options(self, caption: str, agent=None, extra: Optional[str] = None):
-        """Build reflection prompt and prepare options."""
-        prompt = build_reflection_prompt(caption, extra=extra, agent=agent)
-        model_options = self._get_base_model_options()
-        model_options["seed"] = random.randint(1, 1000000)
-
-        return prompt, model_options, config.SYSTEM_PROMPT
-
-    def build_drawing_prompt_with_options(self, memory_ref, extra: Optional[str] = None):
-        """Build drawing prompt and prepare options."""
+    def build_drawing_prompt_with_options(self, memory_ref, extra: Optional[str] = None, image_path: Optional[str] = None):
+        """Build drawing prompt and prepare options with visual grounding support."""
         if not memory_ref:
             return None, None, None
 
-        prompt = build_drawing_prompt(memory_ref, extra=extra)
+        # Stream is the only pipeline since the Aug 19 consolidation (the
+        # 5-step committee, kept "for A/B" since July 10 and never A/B'd, is
+        # deleted — git history keeps it)
+        from captioner.prompts import stream_drawing_analysis
+
+        prompt = stream_drawing_analysis(memory_ref, extra=extra, image_path=image_path)
+
         model_options = self._get_base_model_options()
         model_options["seed"] = random.randint(1, 1000000)
 
-        return prompt, model_options, config.SYSTEM_PROMPT
+        # Use configurable drawing temperature and make prompts more concrete and directive
+        try:
+            from config.config import DRAWING_TEMPERATURE
 
-    def _get_emotional_context(self) -> str:
-        """Get current emotional context from compression system for prompt injection."""
+            drawing_temp = DRAWING_TEMPERATURE
+        except ImportError:
+            drawing_temp = 1.0  # Default fallback
+
+        model_options.update(
+            {
+                "temperature": max(drawing_temp - 0.2, 0.8),  # Slightly lower temperature for more focused responses
+                "top_p": 0.9,
+                "repeat_penalty": 1.2,  # Lower repeat penalty to allow detailed responses
+                "top_k": 40,
+                "num_predict": max(model_options.get("num_predict", 500), 400),  # Much longer responses for comprehensive analysis
+            }
+        )
+
+        # Build rich contextual drawing system prompt with variables (like main SYSTEM_PROMPT)
+        drawing_system_prompt = self._build_drawing_system_prompt_with_context(memory_ref)
+
+        return prompt, model_options, drawing_system_prompt
+
+    def _build_drawing_system_prompt_with_context(self, memory_ref) -> str:
+        """Build drawing system prompt with rich contextual variables like main SYSTEM_PROMPT."""
+
+        # Get temporal context
+        temporal_context = ""
+        if hasattr(memory_ref, "temporal_prompt_lines"):
+            tlines = memory_ref.temporal_prompt_lines()
+            if tlines:
+                temporal_context = " ".join(tlines[:2]) + ". "  # Keep it concise for system prompt
+
+        # Get accumulated understanding
+        accumulated_understanding = ""
         try:
             from captioner.context_compression import context_compressor
 
-            return context_compressor.get_current_sentiment_context()
-        except Exception as e:
-            print(f"[PROMPT] Could not get emotional context: {e}")
-            return ""
+            understanding = context_compressor.get_consolidated_understanding()
+            if understanding:
+                # Truncate for system prompt
+                accumulated_understanding = understanding[:200] + "... " if len(understanding) > 200 else understanding + " "
+        except Exception:
+            pass
 
-    def _get_baseline_context(self) -> str:
-        """Get baseline understanding context from compression system."""
+        # The live felt-state, or no feeling sentence at all. (The old
+        # describe_current_mood read a frozen vector and put the same
+        # "balanced emotional state" sentence in every drawing's system prompt.)
+        felt_line = ""
         try:
-            from captioner.context_compression import context_compressor
+            from captioner.context_compression import context_compressor as _cc
 
-            return context_compressor.get_baseline_context()
-        except Exception as e:
-            print(f"[PROMPT] Could not get baseline context: {e}")
-            return ""
+            _felt = _cc.get_felt_state()
+            if _felt:
+                felt_line = f"You are feeling {_felt}. "
+        except Exception:
+            pass
+
+        return DRAWING_SYSTEM_PROMPT.format(
+            temporal_context=temporal_context, accumulated_understanding=accumulated_understanding, felt_line=felt_line
+        )
 
     def _get_base_model_options(self):
-        """Get base model options for the current model."""
-        return get_model_options(self.model_name)
+        """Base options for the drawing call.
+
+        config/model_settings.py was deleted Aug 30 2026: its table was keyed by
+        ollama-era model names, so every live lookup fell through to the llava
+        default — and the backend (utils/llama_server.py) forwards only
+        temperature/top_p/num_predict/repeat_penalty/seed plus the sampler
+        passthrough set, never `stop`/`top_k`/`num_ctx`. These four values are
+        that default's surviving fields; build_drawing_prompt_with_options
+        overrides all of them except num_predict (which its max() clamps to 400).
+        """
+        return {"temperature": 0.8, "top_p": 0.9, "repeat_penalty": 1.1, "num_predict": 200}

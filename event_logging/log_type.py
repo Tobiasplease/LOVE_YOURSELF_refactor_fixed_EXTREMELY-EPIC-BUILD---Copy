@@ -8,26 +8,20 @@ class LogType(Enum):
     SESSION_START = "session_start"
     INFO = "info"
     ERROR = "error"
-    SYSTEM = "system"
     DEBUG = "debug"
     RUN_METADATA = "run_metadata"
+    TELEMETRY = "telemetry"  # utils/gpu_watch.py: GPU/CPU/fan samples (Sep 15)
 
     # AI/ML processing events
-    MOOD = "mood_update"
     CAPTION = "caption"
     REFLECTION = "reflection"
+    VOCAB_PROMOTION = "vocab_promotion"
     # SENTIMENT = "sentiment_analysis"
     COMPRESSION = "compression"
-    OLLAMA_API_CALL = "ollama_api_call"
+    LLM_API_CALL = "llm_api_call"  # was OLLAMA_API_CALL/"ollama_api_call" pre-July 9 (old logs keep the old string)
 
     # Drawing and creative process events
     DECISION = "decision"
     COMFY_PROMPT = "comfy_prompt"
     NEW_DRAWING = "new_drawing"
     GRBL = "grbl"
-
-    # Motif analysis and scoring events
-    # MOTIF_EXTRACTION = "motif_extraction"
-    MOTIF_SCORE = "motif_score"
-    # MOTIF_ANALYSIS = "motif_analysis"
-    MOTIF = "motif"

@@ -3,10 +3,11 @@ Comprehensive error tracking and silent failure detection for the LOVE_YOURSELF 
 """
 
 import functools
-import traceback
-import time
 import threading
+import time
+import traceback
 from typing import Any, Callable, Dict
+
 from event_logging.event_logger import log_json_entry
 from event_logging.log_type import LogType
 
@@ -19,9 +20,7 @@ class SilentFailureTracker:
         self.component_errors: Dict[str, int] = {}
         self.expected_intervals: Dict[str, float] = {
             "captioner": 30.0,  # Should caption every 30s
-            "mood_engine": 5.0,  # Should update mood every 5s
             "drawing_controller": 60.0,  # Should check drawing every 60s
-            "hand_controller": 1.0,  # Should send data every 1s
             "object_detection": 1.0,  # Should detect every 1s
         }
 
@@ -115,91 +114,6 @@ def track_component_health(component_name: str):
 
                 # Re-raise so calling code can handle appropriately
                 raise
-
-        return wrapper
-
-    return decorator
-
-
-def log_silent_failure(component: str, expected_action: str, context: str = ""):
-    """Manually log a silent failure when automatic detection isn't sufficient."""
-    failure_data = {"component": component, "expected_action": expected_action, "context": context, "timestamp": time.time()}
-
-    log_json_entry(
-        LogType.ERROR,
-        {"message": f"Silent failure detected: {component} failed to {expected_action}", "component": component, "silent_failure": failure_data},
-        print_message=f"[⚠️] Silent failure: {component} failed to {expected_action}",
-    )
-
-
-def log_performance_issue(component: str, operation: str, duration_ms: float, expected_max_ms: float):
-    """Log performance issues that might indicate problems."""
-    if duration_ms > expected_max_ms:
-        perf_data = {
-            "component": component,
-            "operation": operation,
-            "actual_duration_ms": duration_ms,
-            "expected_max_ms": expected_max_ms,
-            "performance_ratio": duration_ms / expected_max_ms,
-        }
-
-        log_json_entry(
-            LogType.ERROR,
-            {
-                "message": f"Performance issue: {component}.{operation} took {duration_ms:.1f}ms (expected <{expected_max_ms}ms)",
-                "component": component,
-                "performance_issue": perf_data,
-            },
-            print_message=f"[🐌] Performance issue: {component}.{operation} took {duration_ms:.1f}ms",
-        )
-
-
-def robust_execution(component_name: str, operation_name: str, fallback_result=None):
-    """Decorator for robust execution with automatic error logging and fallback."""
-
-    def decorator(func: Callable) -> Callable:
-        @functools.wraps(func)
-        def wrapper(*args, **kwargs) -> Any:
-            start_time = time.time()
-
-            try:
-                _failure_tracker.heartbeat(component_name)
-                result = func(*args, **kwargs)
-
-                # Check for performance issues
-                duration_ms = (time.time() - start_time) * 1000
-                expected_max = {
-                    "caption": 5000,  # 5s max for captioning
-                    "motif_score": 1000,  # 1s max for motif scoring
-                    "mood_update": 100,  # 100ms max for mood updates
-                    "drawing_decision": 2000,  # 2s max for drawing decisions
-                }.get(
-                    operation_name, 1000
-                )  # Default 1s
-
-                if duration_ms > expected_max:
-                    log_performance_issue(component_name, operation_name, duration_ms, expected_max)
-
-                return result
-
-            except Exception as e:
-                context = f"Operation: {operation_name}, Duration: {(time.time() - start_time) * 1000:.1f}ms"
-                _failure_tracker.log_component_error(component_name, e, context)
-
-                # Log the fallback usage
-                if fallback_result is not None:
-                    log_json_entry(
-                        LogType.INFO,
-                        {
-                            "message": f"Using fallback result for {component_name}.{operation_name}",
-                            "component": component_name,
-                            "fallback_used": True,
-                            "original_error": str(e),
-                        },
-                        print_message=f"[🔄] Using fallback for {component_name}.{operation_name}",
-                    )
-
-                return fallback_result
 
         return wrapper
 

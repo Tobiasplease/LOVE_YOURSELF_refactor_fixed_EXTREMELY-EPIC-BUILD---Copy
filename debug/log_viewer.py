@@ -9,17 +9,17 @@ Usage:
     python debug/log_viewer.py --run abc123       # View specific run
 """
 
+import argparse
+import io
 import json
 import os
 import sys
-import argparse
-import io
 
 # Fix Windows console encoding for emojis
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+import glob
 from datetime import datetime
 from typing import Dict, List, Optional
-import glob
 
 # Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -40,9 +40,12 @@ class LogViewer:
         for log_file in sorted(glob.glob(pattern)):
             run_id = os.path.basename(log_file).replace("-event-log.json", "")
             try:
-                with open(log_file, "r", encoding="utf-8") as f:
-                    logs[run_id] = json.load(f)
-            except (json.JSONDecodeError, FileNotFoundError):
+                from event_logging.event_logger import load_event_log_entries
+
+                entries = load_event_log_entries(log_file)
+                if entries:
+                    logs[run_id] = entries
+            except FileNotFoundError:
                 continue
 
         return logs
@@ -102,23 +105,14 @@ class LogViewer:
         # Show event type breakdown
         main_types = [
             "caption",
-            "mood",
             "reflection",
             "drawing_decision",
-            "motif_score",
-            "motif_extraction",
-            "motif_analysis",
-            "tinyllama_score",
             "error",
         ]
         type_summary = []
         for t in main_types:
             if t in event_types:
-                if t in ["tinyllama_score", "motif_score"]:
-                    type_summary.append(f"{event_types[t]} motif scores")
-                elif t in ["motif_extraction", "motif_analysis"]:
-                    type_summary.append(f"{event_types[t]} motif events")
-                elif t == "error":
+                if t == "error":
                     type_summary.append(f"{event_types[t]} errors")
                 else:
                     type_summary.append(f"{event_types[t]} {t}s")
@@ -163,12 +157,6 @@ class LogViewer:
             caption = event.get("caption", "") or data.get("caption", "")
             if caption:
                 print(f"  {caption}")
-        elif event_type == "mood":
-            print(f"[{time_str}] [MOOD] MOOD")
-            if "mood" in data:
-                print(f"  Mood: {data['mood']:.2f}")
-            if "emotion" in data:
-                print(f"  Emotion: {data['emotion']}")
         elif event_type == "reflection":
             print(f"[{time_str}] [REF] REFLECTION")
             if "reflection" in data:
@@ -183,44 +171,6 @@ class LogViewer:
             print(f"[{time_str}] [IMG] SNAPSHOT")
             if "image_path" in data:
                 print(f"  Image: {data['image_path']}")
-        elif event_type == "motif_score":
-            print(f"[{time_str}] [MOT] MOTIF SCORE")
-            if "motif" in data:
-                print(f"  Motif: {data['motif']}")
-            if "score" in data:
-                print(f"  Score: {data['score']}")
-            if "method" in data:
-                print(f"  Method: {data['method']}")
-            if "elapsed_ms" in data:
-                print(f"  Time: {data['elapsed_ms']}ms")
-            if "cache_stats" in data:
-                cache = data["cache_stats"]
-                print(f"  Cache: {cache.get('hit_rate', 0):.1%} hit rate")
-        elif event_type == "motif_extraction":
-            print(f"[{time_str}] [EXT] MOTIF EXTRACTION")
-            if "motifs_found" in data:
-                print(f"  Found: {len(data['motifs_found'])} motifs")
-                if data["motifs_found"]:
-                    print(f"  Top: {', '.join(data['motifs_found'][:3])}")
-            if "extraction_time_ms" in data:
-                print(f"  Time: {data['extraction_time_ms']}ms")
-        elif event_type == "motif_analysis":
-            print(f"[{time_str}] [ANA] MOTIF ANALYSIS")
-            if "analyzed_motifs" in data:
-                print(f"  Analyzed: {len(data['analyzed_motifs'])}")
-            if "high_significance" in data:
-                high_sig = data["high_significance"]
-                if high_sig:
-                    print(f"  Significant: {', '.join(high_sig[:3])}")
-        elif event_type == "tinyllama_score":
-            print(f"[{time_str}] [TLL] TINYLLAMA")
-            if "motif" in data:
-                print(f"  Motif: {data['motif']}")
-            if "score" in data:
-                print(f"  Score: {data['score']}")
-            if "context" in data:
-                context = data["context"][:60] + "..." if len(str(data["context"])) > 60 else data["context"]
-                print(f"  Context: {context}")
         elif event_type == "error":
             print(f"[{time_str}] [ERR] ERROR")
             if "message" in data:
@@ -264,11 +214,7 @@ class LogViewer:
         total_captions = 0
         total_reflections = 0
         total_drawings = 0
-        total_tinyllama_scores = 0
-        total_motif_scores = 0
         total_errors = 0
-        all_emotions = []
-        all_moods = []
 
         for events in self.logs.values():
             total_events += len(events)
@@ -282,38 +228,15 @@ class LogViewer:
                     total_reflections += 1
                 elif event_type == "drawing_decision" and data.get("will_draw"):
                     total_drawings += 1
-                elif event_type == "tinyllama_score":
-                    total_tinyllama_scores += 1
-                elif event_type in ["motif_score", "motif_extraction", "motif_analysis"]:
-                    total_motif_scores += 1
                 elif event_type == "error":
                     total_errors += 1
-                elif event_type == "mood":
-                    if "emotion" in data:
-                        all_emotions.append(data["emotion"])
-                    if "mood" in data:
-                        all_moods.append(data["mood"])
 
         print(f"Total runs: {len(self.logs)}")
         print(f"Total events: {total_events:,}")
         print(f"Total captions: {total_captions:,}")
         print(f"Total reflections: {total_reflections:,}")
         print(f"Total drawings initiated: {total_drawings}")
-        print(f"Total TinyLlama scores: {total_tinyllama_scores}")
-        print(f"Total motif events: {total_motif_scores}")
         print(f"Total errors logged: {total_errors}")
-
-        if all_moods:
-            avg_mood = sum(all_moods) / len(all_moods)
-            print(f"\nAverage mood: {avg_mood:.2f}")
-
-        if all_emotions:
-            from collections import Counter
-
-            emotion_counts = Counter(all_emotions)
-            print(f"\nTop emotions:")
-            for emotion, count in emotion_counts.most_common(5):
-                print(f"  {emotion}: {count} times")
 
 
 def main():

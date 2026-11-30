@@ -8,14 +8,15 @@ memory retention, and identity evolution.
 
 import json
 import os
-import time
 import threading
-from typing import Dict, Any, Optional
+import time
 from datetime import datetime
-from utils.continuity import now, describe_duration
+from typing import Any, Dict, Optional
+
 from config.config import DRAWING_TIMEOUT, MOOD_SNAPSHOT_FOLDER
-from event_logging.log_type import LogType
 from event_logging.event_logger import log_json_entry
+from event_logging.log_type import LogType
+from utils.continuity import describe_duration, now
 
 
 class StateManager:
@@ -25,9 +26,64 @@ class StateManager:
         self.is_generating_drawing = False
         self.drawing_start_time = None
         self.current_drawing_prompt = None
+        self.last_completed_drawing_prompt = None
         self.timeout_timer = None
+        # Minimal CNC execution tracking (added for idle/drawing handoff)
+        self.is_executing_cnc = False
+        self.current_gcode_file = None
+        self.current_drawing_phase = None  # "executing" when active
+        # Expected output from ComfyUI for current job (filename prefix)
+        self.expected_output_prefix: Optional[str] = None
+        # Paper detection state — set centrally by safety.paper_detection.
+        # paper_state: last check verdict (blank_paper/drawn_paper/no_paper/unclear);
+        # "" until a check has run. Monologue injection reads it with a TTL.
+        self.paper_present: bool = True
+        self.paper_state: str = ""
+        self.last_paper_check_ts: float = 0.0
+        self.last_paper_check_reason: str = ""
+        # Last photograph of a finished drawing, taken in the ritual's Step 2.5
+        # before the uArm discards the sheet (drawing/finished_capture.py).
+        self.last_finished_drawing_image: Optional[str] = None
+        self.last_finished_drawing_ts: float = 0.0
+        self.last_finished_drawing_sheet: Optional[str] = None
+        # Hardware references for early paper detection
+        self._camera = None
+        self._servos = None
+        # Shared frame buffer for paper detection (avoids camera contention)
+        self._latest_frame = None
+        self._frame_timestamp: float = 0.0
+        self._frame_lock = threading.Lock()
 
-    def save_session_state(self, captioner, mood_engine, timekeeper=None) -> bool:
+    def set_hardware_refs(self, camera, servos):
+        """Store hardware references for early paper detection access."""
+        self._camera = camera
+        self._servos = servos
+
+    @property
+    def camera(self):
+        return self._camera
+
+    @property
+    def servos(self):
+        return self._servos
+
+    def update_shared_frame(self, frame):
+        """Update the shared frame buffer (called from main loop)."""
+        with self._frame_lock:
+            self._latest_frame = frame
+            self._frame_timestamp = time.time()
+
+    def get_shared_frame(self, max_age: float = 0.5):
+        """Get the latest shared frame if fresh enough (thread-safe)."""
+        with self._frame_lock:
+            if self._latest_frame is None:
+                return None
+            age = time.time() - self._frame_timestamp
+            if age > max_age:
+                return None
+            return self._latest_frame.copy()
+
+    def save_session_state(self, captioner, mood_engine) -> bool:
         """Save current session state for next startup."""
         try:
             state = {
@@ -37,51 +93,40 @@ class StateManager:
                     "session_duration": time.time() - captioner.true_session_start,
                     "version": "1.0",
                 },
+                # Workspace (Sep 5): the last paper verdict survives a restart — the
+                # TTL (PAPER_STATE_TTL_S) still decides whether it is fresh enough.
+                "workspace": {
+                    "paper_state": self.paper_state,
+                    "last_paper_check_ts": self.last_paper_check_ts,
+                    "last_paper_check_reason": getattr(self, "last_paper_check_reason", ""),
+                },
                 # Captioner/Memory state
                 "captioner": {
                     "current_mood": captioner.current_mood,
                     "last_caption": captioner.last_caption,
-                    "boredom": captioner.boredom,
-                    "novelty_score": captioner.novelty_score,
-                    "awakening_done": captioner.awakening_done,
-                    # Memory system
-                    "motif_counter": dict(captioner.motif_counter),
-                    "motif_first_seen": captioner.motif_first_seen,
-                    "motif_last_seen": captioner.motif_last_seen,
-                    "motif_confidence": captioner.motif_confidence,
-                    "motif_confirmed": captioner.motif_confirmed,
-                    "current_motifs": list(captioner.current_motifs),
-                    # Identity/Beliefs
-                    "beliefs": captioner.beliefs,
-                    "belief_history": captioner.belief_history,
-                    # Temporal spine (GPT-5's additions)
+                    # Presence anchor (Sep 4 evening): the last VERIFIED departure
+                    # survives a restart so the standing absence fact can say
+                    # "He left half an hour ago" instead of going silent.
+                    "presence_dropped_at": float(getattr(captioner, "_presence_dropped_at", 0.0) or 0.0),
+                    "presence_believed": bool(getattr(captioner, "_presence_believed", False)),
+                    # Stream tail (Sep 4): the last few thoughts WITH their
+                    # timestamps, so a blink resume can splice real recent
+                    # context instead of a single tail entry — one thought
+                    # seeded every cold open with the session's dullest anchor
+                    "stream_tail": [
+                        {"text": t, "ts": ts}
+                        for t, ts in list(zip(list(getattr(captioner, "_stream", [])), list(getattr(captioner, "_stream_ts", []))))[-4:]
+                    ],
+                    # Memory system (motif tracking removed — now handled by ChromaDB)
+                    # Temporal spine (timeline/day_stones/known_people/
+                    # primary_person/self_model dropped Aug 30 2026 — dead
+                    # state, written-never-read; old files carrying them
+                    # still load, the keys are simply ignored)
                     "boot_ts": getattr(captioner, "boot_ts", time.time()),
-                    "timeline": list(captioner.timeline) if hasattr(captioner, "timeline") else [],
-                    "day_stones": getattr(captioner, "day_stones", []),
-                    "_last_consolidation_day": getattr(captioner, "_last_consolidation_day", time.strftime("%Y-%m-%d")),
-                    # Person identity tracking
-                    "known_people": getattr(captioner, "known_people", {}),
-                    "primary_person": getattr(captioner, "primary_person", None),
-                    # Self-understanding and environmental model
-                    "self_model": getattr(captioner, "self_model", {}),
                     # Organic emotional evolution
-                    "emotional_expressions": getattr(captioner, "emotional_expressions", []),
-                    "personal_emotional_vocabulary": getattr(captioner, "personal_emotional_vocabulary", {}),
-                    "emotional_patterns": getattr(captioner, "emotional_patterns", {}),
-                    # Recent memory (last 10 entries)
-                    "recent_memory": list(captioner.memory_queue)[-10:] if captioner.memory_queue else [],
-                    # Timer states for reflection and drawing intervals
-                    "last_reason_time": captioner.last_reason_time,
-                    "last_drawing_time": captioner.last_drawing_time,
+                    # Recent memory (last 50 entries for richer context)
+                    "recent_memory": list(captioner.memory_queue)[-50:] if captioner.memory_queue else [],
                 },
-                # Mood engine state
-                "mood_engine": {
-                    "current_mood": mood_engine.current_mood,
-                    "last_caption": mood_engine.last_caption,
-                    "last_person_detected": mood_engine.last_person_detected,
-                },
-                # Timekeeper state (if available)
-                "timekeeper": self._get_timekeeper_state(timekeeper) if timekeeper else {},
             }
 
             # Write to temp file first, then rename for atomic operation
@@ -145,64 +190,29 @@ class StateManager:
         """Apply loaded state to captioner instance."""
         try:
             cap_state = state["captioner"]
+            try:
+                ws = state.get("workspace") or {}
+                if ws.get("paper_state") and float(ws.get("last_paper_check_ts", 0) or 0) > 0:
+                    self.paper_state = ws["paper_state"]
+                    self.last_paper_check_ts = float(ws["last_paper_check_ts"])
+                    self.last_paper_check_reason = ws.get("last_paper_check_reason", "")
+                    self.paper_present = self.paper_state == "blank_paper"
+            except Exception:
+                pass
 
             # Restore mood and state
             captioner.current_mood = cap_state.get("current_mood", 0.5)
             captioner.last_caption = cap_state.get("last_caption", "")
-            # Skip boredom and novelty_score - they're now properties that access memory system
-            captioner.awakening_done = cap_state.get("awakening_done", False)
 
-            # Restore memory system
-            from collections import Counter, deque
+            # Motif/belief restore removed — now handled by ChromaDB semantic memory
+            from collections import deque
 
-            captioner.motif_counter = Counter(cap_state.get("motif_counter", {}))
-            captioner.motif_first_seen = cap_state.get("motif_first_seen", {})
-            captioner.motif_last_seen = cap_state.get("motif_last_seen", {})
-            captioner.motif_confidence = cap_state.get("motif_confidence", {})
-            captioner.motif_confirmed = cap_state.get("motif_confirmed", {})
-            captioner.current_motifs = set(cap_state.get("current_motifs", []))
-
-            # Restore identity
-            captioner.beliefs = cap_state.get("beliefs", {})
-            captioner.belief_history = cap_state.get("belief_history", [])
-
-            # Restore temporal spine (GPT-5's additions)
+            # Restore temporal spine
             captioner.boot_ts = cap_state.get("boot_ts", time.time())
-            if "timeline" in cap_state:
-                captioner.timeline = deque(cap_state["timeline"], maxlen=50000)
-            captioner.day_stones = cap_state.get("day_stones", [])
-            captioner._last_consolidation_day = cap_state.get("_last_consolidation_day", time.strftime("%Y-%m-%d"))
-
-            # Restore person identity tracking
-            captioner.known_people = cap_state.get("known_people", {})
-            captioner.primary_person = cap_state.get("primary_person", None)
-
-            # Restore self-understanding and environmental model
-            captioner.self_model = cap_state.get(
-                "self_model",
-                {
-                    "location_understanding": "unknown space",
-                    "purpose_understanding": "I observe and create drawings",
-                    "desires": [],
-                    "identity_fragments": [],
-                    "environmental_certainty": 0.0,
-                    "location_history": [],
-                },
-            )
-
-            # Restore organic emotional evolution
-            captioner.emotional_expressions = cap_state.get("emotional_expressions", [])
-            captioner.personal_emotional_vocabulary = cap_state.get("personal_emotional_vocabulary", {})
-            captioner.emotional_patterns = cap_state.get("emotional_patterns", {})
 
             # Restore recent memory
             recent_memory = cap_state.get("recent_memory", [])
             captioner.memory_queue = deque(recent_memory, maxlen=30)
-
-            # Reset timer states to current time for fresh session intervals
-            # Don't restore old timer states - start intervals from session startup
-            captioner.last_reason_time = time.time()
-            captioner.last_drawing_time = time.time()
 
             # Set session start to NOW (when we actually restart), not old save time
             # The save_time represents when we were last active, but true_session_start
@@ -213,10 +223,45 @@ class StateManager:
             save_time = state["metadata"]["save_time"]
             captioner.last_session_gap = time.time() - save_time
 
+            # Restore prior session caption for awakening context
+            # This is what the AI was thinking before shutdown - used in awakening prompts
+            prior_caption = cap_state.get("last_caption", "")
+            if prior_caption and len(prior_caption) > 5:
+                captioner.prior_session_last_caption = prior_caption
+            # Stream tail (Sep 4) — real recent thoughts + timestamps for the
+            # blink splice; _try_blink_resume gates each entry at the mouth
+            captioner.prior_session_stream_tail = cap_state.get("stream_tail", []) or []
+            # Presence anchor (Sep 4 evening): carry the last verified departure
+            # across the restart — only when the saved belief was OFF, so the
+            # anchor is the latest presence event on record.
+            try:
+                if not cap_state.get("presence_believed", False) and float(cap_state.get("presence_dropped_at", 0) or 0) > 0:
+                    captioner._presence_dropped_at = float(cap_state["presence_dropped_at"])
+            except Exception:
+                pass
+            # Sep 5: close an arrival the previous run left open — a restart is not
+            # "you never saw them go". Departure = the saved drop time when the
+            # belief was OFF, else the save time (the machine stopped seeing then).
+            try:
+                from utils.episodic_log import episodic_log
+
+                last_arr = episodic_log.get_last_event("person_arrived")
+                last_left = episodic_log.get_last_event("person_left")
+                if last_arr and (not last_left or last_left.get("timestamp", 0) < last_arr.get("timestamp", 0)):
+                    dropped = float(cap_state.get("presence_dropped_at", 0) or 0)
+                    ts = dropped if (not cap_state.get("presence_believed", False) and dropped > last_arr["timestamp"]) else float(save_time)
+                    episodic_log.record("person_left", "they left", timestamp=max(ts, last_arr["timestamp"] + 1.0))
+            except Exception:
+                pass
+
+            # DEBUG: Print awakening context directly
+            gap_hours = captioner.last_session_gap / 3600
+            print(f"[🌅 STATE] Session gap: {captioner.last_session_gap:.1f}s ({gap_hours:.1f}h)")
+            print(f"[🌅 STATE] Prior caption: '{prior_caption[:60]}...' " if prior_caption else "[🌅 STATE] No prior caption found")
+
             # IMPORTANT: Mark that we've restored state, so we don't repeat awakening
             # The awakening should only happen once per session start
             captioner.first_caption_done = False  # Will trigger awakening sequence once
-            captioner.awaiting_environmental_phase = False  # Reset environmental phase flag
 
             # Debug: Show when state was actually saved
             from datetime import datetime
@@ -230,33 +275,15 @@ class StateManager:
                     "action": "state_timing",
                     "save_datetime": save_datetime,
                     "session_gap_seconds": captioner.last_session_gap,
-                    "beliefs_count": len(captioner.beliefs),
-                    "motifs_count": len(captioner.motif_counter),
                 },
                 print_message=f"[🕐] State was saved at: {save_datetime}, gap: {captioner.last_session_gap:.1f} seconds",
             )
 
-            print(f"[SUCCESS] Restored captioner state: {len(captioner.beliefs)} beliefs, {len(captioner.motif_counter)} motifs")
+            print(f"[SUCCESS] Restored captioner state")
             return True
 
         except Exception as e:
             print(f"[ERROR] Failed to apply captioner state: {e}")
-            return False
-
-    def apply_state_to_mood_engine(self, state: Dict[str, Any], mood_engine) -> bool:
-        """Apply loaded state to mood engine."""
-        try:
-            mood_state = state["mood_engine"]
-
-            mood_engine.current_mood = mood_state.get("current_mood", 0.5)
-            mood_engine.last_caption = mood_state.get("last_caption", "")
-            mood_engine.last_person_detected = mood_state.get("last_person_detected", False)
-
-            print(f"[SUCCESS] Restored mood engine state: mood={mood_engine.current_mood:.2f}")
-            return True
-
-        except Exception as e:
-            print(f"[ERROR] Failed to apply mood engine state: {e}")
             return False
 
     def get_lifetime_stats(self) -> Dict[str, Any]:
@@ -270,20 +297,11 @@ class StateManager:
         except Exception:
             return {"total_sessions": 0, "total_runtime": 0, "first_boot": now()}
 
-    def _get_timekeeper_state(self, timekeeper) -> Dict[str, Any]:
-        """Extract timekeeper state if available."""
-        try:
-            return {
-                "system_start": timekeeper.system_start,
-                "last_wake": timekeeper.last_wake,
-                "session_starts": timekeeper.session_starts[-5:],  # Last 5 sessions
-            }
-        except Exception:
-            return {}
-
     def _validate_state(self, state: Dict[str, Any]) -> bool:
         """Validate that state has required structure."""
-        required_keys = ["metadata", "captioner", "mood_engine"]
+        # "mood_engine" dropped Aug 12 — the block was cosmetic (overwritten
+        # within one mood tick); old files carrying it still validate
+        required_keys = ["metadata", "captioner"]
         return all(key in state for key in required_keys)
 
     def _update_lifetime_stats(self, current_state: Dict[str, Any]):
@@ -338,9 +356,13 @@ class StateManager:
             self.timeout_timer.cancel()
             self.timeout_timer = None
 
+        # Store the completed drawing prompt for introspection
+        if self.current_drawing_prompt:
+            self.last_completed_drawing_prompt = self.current_drawing_prompt
+
         self.is_generating_drawing = False
         self.drawing_start_time = None
-        self.current_drawing_prompt = None
+        # Don't clear current_drawing_prompt yet - keep it for GRBL execution LCD display
 
     def get_drawing_status(self) -> Dict[str, Any]:
         """Get current drawing generation status."""
@@ -350,6 +372,43 @@ class StateManager:
             "prompt": self.current_drawing_prompt,
             "duration": time.time() - self.drawing_start_time if self.drawing_start_time else None,
         }
+
+    # --- Coordination helpers for ComfyUI output tracking ---
+    def set_expected_output_prefix(self, prefix: str) -> None:
+        self.expected_output_prefix = prefix
+
+    def clear_expected_output_prefix(self) -> None:
+        self.expected_output_prefix = None
+
+    def get_expected_output_prefix(self) -> Optional[str]:
+        return self.expected_output_prefix
+
+    # --- Minimal CNC execution API for coordination with idle manager ---
+    def start_cnc_execution(self, gcode_file: str, original_prompt: str) -> None:
+        """Enter Drawing Mode - used to block idle movements during CNC execution."""
+        self.is_executing_cnc = True
+        self.current_gcode_file = gcode_file
+        self.current_drawing_phase = "executing"
+
+        log_json_entry(
+            LogType.INFO,
+            {"message": "CNC execution started", "gcode_file": gcode_file, "prompt": original_prompt},
+            print_message="[🎨] Physical drawing started",
+        )
+
+    def finish_cnc_execution(self, image_path: str = None, gcode_path: str = None) -> None:
+        """Exit Drawing Mode - allow idle movements to resume."""
+        self.is_executing_cnc = False
+        self.current_gcode_file = None
+        self.current_drawing_phase = None
+        # Clear the drawing prompt now that physical drawing is complete
+        self.current_drawing_prompt = None
+
+        log_json_entry(
+            LogType.INFO,
+            {"message": "CNC execution completed", "image_path": image_path, "gcode_path": gcode_path},
+            print_message="[✅] Physical drawing completed",
+        )
 
 
 # Global instance
