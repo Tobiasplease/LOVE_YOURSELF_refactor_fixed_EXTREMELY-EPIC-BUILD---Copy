@@ -1439,7 +1439,21 @@ FELT_ARC_MIN_GAP_S = float(os.getenv("FELT_ARC_MIN_GAP_S", 1800))  # the TURN va
 
 LORE_ENABLED = os.getenv("LORE_ENABLED", "true").lower() in ("true", "1", "yes")
 LORE_REVERIES_MAX = 40
-LORE_THREADS_MAX = 6
+# THE ARC FIX (Nov 30 2026) — docs/arc-organs-nov30.md. The artist's report was
+# that names and theories "never last and fold into a more meaningful long term
+# narrative". note_lore decided extend-or-open by content-word Jaccard at 0.25,
+# which a theory restated in similar words clears and a theory that has
+# DEVELOPED does not — so the ledger granted permanence to repetition and
+# eviction to change, in the organ meant to hold arcs (536 threads, 527 faded,
+# 496 never affirmed). Four switches, one change: affirm by meaning, let a
+# faded thread be returned to, let the caption line reach past the three most
+# recently touched, and let it say what the thought used to be.
+# Baseline arm: LORE_AFFIRM_BY_MEANING=false LORE_THREADS_MAX=6 LORE_THREAD_POOL=3 LORE_ARC_EVERY_N=0
+LORE_THREADS_MAX = int(os.getenv("LORE_THREADS_MAX", 10))
+LORE_AFFIRM_BY_MEANING = os.getenv("LORE_AFFIRM_BY_MEANING", "true").lower() in ("true", "1", "yes")
+LORE_AFFIRM_SIMILARITY = float(os.getenv("LORE_AFFIRM_SIMILARITY", 0.55))  # cosine on the chroma default embedder; fails open to the Jaccard test
+LORE_THREAD_POOL = int(os.getenv("LORE_THREAD_POOL", 5))  # threads the caption line can reach, plus at most one revived
+LORE_ARC_EVERY_N = int(os.getenv("LORE_ARC_EVERY_N", 3))  # every Nth lore line reaches into history instead of the latest telling; 0 disables
 LORE_SEED_P = float(os.getenv("LORE_SEED_P", 0.33))
 # THREAD WRITE-BACK (Sep 13). The Sep 12 night read: lore threads returned to,
 # 0 of 247. The machine opened threads and never came back to one, because

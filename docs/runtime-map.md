@@ -19,6 +19,50 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## LIVE CHANGE Nov 30 2026 — the lore ledger stops selecting against development
+
+Design: `docs/arc-organs-nov30.md`. Inspector: `python debug/lore_stats.py
+--threads` (reads `event_log/lore_ledger.json`; first consumer of
+`thread_stats`). Tests: `debug/test_lore_ledger.py` section `[1c]`.
+
+The artist's report was that names and theories "never last and fold into a
+more meaningful long term narrative". Cause, in `note_lore`: extend-or-open was
+decided by content-word Jaccard at 0.25, which a restatement in similar words
+CLEARS and a telling that has DEVELOPED does not — so a theory that moved
+opened a rival and evicted something. Permanence for repetition, eviction for
+change, in the organ meant to hold arcs. Oct state: 536 threads, 527 faded,
+496 never affirmed, 58% never surfaced once.
+
+Four parts, one change (each inert alone — see the design note's §1.4):
+
+| what | where | note |
+|---|---|---|
+| affirm by MEANING | `lore_ledger._affirm_target_locked` | cosine on chroma's default embedder ≥ `LORE_AFFIRM_SIMILARITY` (0.55); candidates are threads of ANY status, since a restatement in the machine's own words is its own vote; **fails open to the original Jaccard test** whenever the embedder is unavailable (`_embed` returns None and latches dead) |
+| a faded thread is recoverable | `note_return`, `note_return_by_overlap` | `faded` wakes to `alive` like `dormant` already did, and the overlap scan no longer skips it |
+| the caption line reaches further | `thread_pool` → `prompts.get_lore_line` | was `alive_threads(3)` sorted by `last_ts`, i.e. the three most recently touched; now `LORE_THREAD_POOL` (5) alive plus **at most one revived FADED** thread, least-surfaced first |
+| the line can say what the thought USED TO BE | `caption.lore-arc` | every `LORE_ARC_EVERY_N`-th (3rd) lore line shows the oldest `history` telling beside the current one; affirming has always written history and nothing ever read it |
+
+**DORMANT is deliberately excluded from the revived slot, and `pick_seed` is
+unchanged.** The two exits are not alike: `dormant` means offered
+`LORE_THREAD_PRUNE_OFFERS` times and ignored, and the Sep 13 ruling is that
+only the machine wandering back revives those (`debug/test_lore_ledger.py`
+encodes it — an earlier draft of this change broke that test by widening
+`pick_seed`, and was reverted). `faded` means evicted by cap pressure, which
+58% of threads met without ever being surfaced once; those never had a chance,
+and the revived slot is for them.
+
+`LORE_THREADS_MAX` 6 → 10, now env-tunable. `_content_words` stays — still used
+by `note_return_by_overlap`, `question_for`, and the Jaccard fallback.
+
+Baseline arm (reverts all four without touching code):
+`LORE_AFFIRM_BY_MEANING=false LORE_THREADS_MAX=6 LORE_THREAD_POOL=3 LORE_ARC_EVERY_N=0`
+
+**Not runtime-verified.** Written in a cloud container with no chromadb, cv2 or
+GPU: the Jaccard fallback and every lifecycle path are covered by the tests
+above, but the embedder path has never executed and `black`/`isort` were not
+run. First live run: check `[🧠] memory surface (lore)` lines for the arc form,
+and `lore_stats.py` for `affirmed` rising against `opened`.
+
 ## LIVE CHANGE Oct 18 2026 — the duration/self-fact ablation (Phase 1 of the diary layer)
 
 Measured first: `docs/stationarity-oct18.md`. The monologue is a **stationary

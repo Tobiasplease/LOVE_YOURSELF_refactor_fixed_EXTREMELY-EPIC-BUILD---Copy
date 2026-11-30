@@ -2146,17 +2146,35 @@ def get_lore_line(agent) -> str:
             return ""
         from utils.lore_ledger import lore_ledger
 
-        threads = lore_ledger.alive_threads(3)
+        from config.config import LORE_ARC_EVERY_N, LORE_THREAD_POOL
+
+        threads = lore_ledger.thread_pool(LORE_THREAD_POOL)
         if not threads:
             return ""
         # Sep 13: a thread the machine has come back to goes first, and the
         # line says where it got to last time — the seed alone can only be
         # restated, and restating was the whole of the Sep 12 night.
-        returned = [t for t in threads if t.get("returns")]
-        pool = returned or threads
+        # Nov 30: the revived candidate (a faded thread, never offered) is kept
+        # in the pool regardless. Without this the returns preference below
+        # filters it straight back out and widening the pool does nothing.
+        live = [t for t in threads if t.get("status") == "alive"]
+        cold = [t for t in threads if t.get("status") != "alive"]
+        returned = [t for t in live if t.get("returns")]
+        pool = (returned or live) + cold
+        if not pool:
+            return ""
         rr = int(getattr(agent, "_lore_thread_rr", 0) or 0)
         pick = pool[rr % len(pool)]
         agent._lore_thread_rr = rr + 1
+        # Nov 30: affirming overwrites the thread's text and pushes the previous
+        # telling into history, so the arc was being stored and never read.
+        # Every Nth line says what the thought used to be — the difference is
+        # the only thing in the frame that shows the thinking has moved.
+        hist = [h for h in (pick.get("history") or []) if (h.get("text") or "").strip()]
+        if LORE_ARC_EVERY_N > 0 and hist and counter % (LORE_ARC_EVERY_N * max(LORE_LINE_EVERY_N, 1)) == 0:
+            was = hist[0]["text"].strip()
+            if was.lower() != (pick.get("text") or "").strip().lower():
+                return P("caption.lore-arc").format(text=pick["text"], was=was[:200])
         adv = ((pick.get("returns") or [{}])[-1].get("advance") or "").strip()
         if adv and adv.lower() != (pick.get("text") or "").strip().lower():
             return P("caption.lore-advance").format(text=pick["text"], advance=adv[:200])

@@ -42,6 +42,37 @@ def _content_words(text: str) -> set:
     return {w for w in words if len(w) > 2 and w not in _STOP_WORDS}
 
 
+_embedder = None
+_embedder_dead = False
+
+
+def _embed(texts: List[str]) -> Optional[List[List[float]]]:
+    """Chroma's own default embedder, lazily. Returns None on any failure so
+    every caller falls back to the word-overlap test (Nov 30)."""
+    global _embedder, _embedder_dead
+    if _embedder_dead or not texts:
+        return None
+    try:
+        if _embedder is None:
+            from chromadb.utils import embedding_functions
+
+            _embedder = embedding_functions.DefaultEmbeddingFunction()
+        return [list(v) for v in _embedder(texts)]
+    except Exception:
+        _embedder_dead = True
+        return None
+
+
+def _cosine(a, b) -> float:
+    try:
+        dot = sum(x * y for x, y in zip(a, b))
+        na = sum(x * x for x in a) ** 0.5
+        nb = sum(y * y for y in b) ** 0.5
+        return dot / (na * nb) if na and nb else 0.0
+    except Exception:
+        return 0.0
+
+
 class LoreLedger:
     def __init__(self, state_path: str = None):
         self._lock = threading.Lock()
@@ -90,27 +121,30 @@ class LoreLedger:
     # -- threads: durable lore with lifecycle ----------------------------
 
     def note_lore(self, text: str) -> str:
-        """A distilled ongoing imagining. Content-word overlap with an alive
-        thread affirms and extends it (the thread's text becomes the newest
-        telling); otherwise a new thread opens. Returns "affirmed"|"opened"."""
-        from config.config import LORE_THREADS_MAX
+        """A distilled ongoing imagining. If it continues an existing thread it
+        affirms and extends it (the thread's text becomes the newest telling,
+        the previous one goes to history); otherwise a new thread opens.
+        Returns "affirmed"|"opened". Nov 30: the continues-it test is
+        _affirm_target_locked, by meaning rather than word overlap."""
+        from config.config import LORE_AFFIRM_BY_MEANING, LORE_THREADS_MAX
 
         text = (text or "").strip()
         if len(text) < 8:
             return ""
+        if LORE_AFFIRM_BY_MEANING and _embedder is None and not _embedder_dead:
+            _embed(["warm"])  # the first load reads an ONNX model from disk; not under the lock
         now = time.time()
-        new_words = _content_words(text)
         with self._lock:
-            alive = [t for t in self._data["threads"] if t.get("status") == "alive"]
-            for t in alive:
-                old_words = _content_words(t.get("text", ""))
-                if old_words and len(new_words & old_words) / max(1, len(new_words | old_words)) >= 0.25:
-                    t["history"] = (t.get("history") or [])[-11:] + [{"ts": now, "text": t["text"]}]
-                    t["text"] = text[:300]
-                    t["last_ts"] = now
-                    t["times_affirmed"] = t.get("times_affirmed", 0) + 1
-                    self._save()
-                    return "affirmed"
+            match = self._affirm_target_locked(text)
+            if match is not None:
+                match["history"] = (match.get("history") or [])[-11:] + [{"ts": now, "text": match["text"]}]
+                match["text"] = text[:300]
+                match["last_ts"] = now
+                match["times_affirmed"] = match.get("times_affirmed", 0) + 1
+                if match.get("status") != "alive":
+                    match["status"] = "alive"
+                self._save()
+                return "affirmed"
             self._data["threads"].append(
                 {"text": text[:300], "first_ts": now, "last_ts": now, "times_affirmed": 0, "times_surfaced": 0, "status": "alive", "history": []}
             )
@@ -120,6 +154,59 @@ class LoreLedger:
                 oldest["status"] = "faded"
             self._save()
             return "opened"
+
+    def _affirm_target_locked(self, text: str) -> Optional[Dict]:
+        """Which existing thread, if any, this telling continues. Candidates are
+        of any status: a thread restated in the machine's own words is its own
+        vote to take it up again, not a rival (the Sep 13 revival rule).
+
+        Nov 30: by MEANING, not word overlap. The Jaccard test at 0.25 was
+        cleared by a restatement and failed by a development, so a theory that
+        moved opened a competitor and evicted something. Falls back to the
+        original test whenever the embedder is unavailable."""
+        from config.config import LORE_AFFIRM_BY_MEANING, LORE_AFFIRM_SIMILARITY
+
+        cands = [t for t in self._data["threads"] if t.get("status") in ("alive", "dormant", "faded")]
+        if not cands:
+            return None
+
+        if LORE_AFFIRM_BY_MEANING:
+            vecs = _embed([text] + [t.get("text", "") for t in cands])
+            if vecs and len(vecs) == len(cands) + 1:
+                scored = [(_cosine(vecs[0], vecs[i + 1]), t) for i, t in enumerate(cands)]
+                best_score, best = max(scored, key=lambda x: x[0])
+                return best if best_score >= LORE_AFFIRM_SIMILARITY else None
+
+        new_words = _content_words(text)
+        for t in cands:
+            old_words = _content_words(t.get("text", ""))
+            if old_words and len(new_words & old_words) / max(1, len(new_words | old_words)) >= 0.25:
+                return t
+        return None
+
+    def thread_pool(self, n: int = 5) -> List[Dict]:
+        """What the caption line may reach. Alive threads newest-first, plus at
+        most ONE revived candidate: a FADED thread, least-surfaced first.
+
+        Before this the line read alive_threads(3) sorted by last_ts, so the
+        reachable set was the three most recently touched — a thread left alone
+        stopped surfacing and could never earn a return.
+
+        DORMANT is deliberately excluded. The two exits are not alike: dormant
+        means offered PRUNE_OFFERS times and ignored, and the Sep 13 ruling is
+        that only the machine wandering back revives those. Faded means evicted
+        by cap pressure, which 58% of threads met without ever being surfaced
+        once — those never had a chance, and this is the slot that gives them
+        one."""
+        with self._lock:
+            alive = sorted(
+                [dict(t) for t in self._data["threads"] if t.get("status") == "alive"],
+                key=lambda t: -t.get("last_ts", 0),
+            )[: max(1, n)]
+            cold = [dict(t) for t in self._data["threads"] if t.get("status") == "faded"]
+        if cold:
+            alive.append(min(cold, key=lambda t: (int(t.get("times_surfaced", 0)), t.get("last_surfaced_ts", 0.0))))
+        return alive
 
     # -- returns: a thread taken up again (Sep 13) -----------------------
 
@@ -148,7 +235,7 @@ class LoreLedger:
             rs.append({"ts": time.time(), "source": str(source)[:20], "advance": (advance or "").strip()[:200]})
             t["returns"] = rs[-8:]
             t["last_ts"] = time.time()
-            if t.get("status") == "dormant":
+            if t.get("status") in ("dormant", "faded"):
                 t["status"] = "alive"
             self._save()
             return True
@@ -165,8 +252,6 @@ class LoreLedger:
         best, best_n = None, 0
         with self._lock:
             for t in self._data["threads"]:
-                if t.get("status") == "faded":
-                    continue
                 n = len(words & _content_words(t.get("text", "")))
                 if n >= need and n > best_n:
                     best, best_n = t, n
@@ -198,6 +283,9 @@ class LoreLedger:
                 "threads": len(ts),
                 "alive": sum(1 for t in ts if t.get("status") == "alive"),
                 "dormant": sum(1 for t in ts if t.get("status") == "dormant"),
+                "faded": sum(1 for t in ts if t.get("status") == "faded"),
+                "affirmed": sum(1 for t in ts if int(t.get("times_affirmed", 0)) > 0),
+                "never_surfaced": sum(1 for t in ts if not int(t.get("times_surfaced", 0))),
                 "offered": sum(1 for t in ts if int(t.get("times_surfaced", 0)) > 0),
                 "returned": sum(1 for t in ts if t.get("returns")),
                 "returns": sum(len(t.get("returns") or []) for t in ts),

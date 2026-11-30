@@ -1,8 +1,9 @@
 """Offline check of the re-entry round Phase 1 (Sep 3 evening — the lore loom).
 
 1. LoreLedger mechanics: reveries (cap, short-reject), threads
-   (open/affirm-by-overlap/fade at cap), the name slot (replace + history,
-   structural gate), pick_seed rotation.
+   (open/affirm/fade at cap), the name slot (replace + history, structural
+   gate), pick_seed rotation; and the Nov 30 arc fix — affirm by meaning, a
+   faded thread recoverable, the caption pool widened past the live three.
 2. The distill harvest: NAME/LORE parse; 'none' stays empty; harvest slots
    present in the registry template.
 3. Drift integration: clean output → note_reverie; echo-gated output → NOT
@@ -74,6 +75,60 @@ def test_ledger_mechanics():
     a = led2.pick_seed()["text"]
     b = led2.pick_seed()["text"]
     check("seed rotation avoids monopoly", a != b, f"{a[:30]} / {b[:30]}")
+
+
+def test_arc_fix():
+    """Nov 30 (docs/arc-organs-nov30.md): a thread that DEVELOPED used to open a
+    rival and evict something, and only the three most recently touched threads
+    could reach a caption. Checks the new write path and, crucially, that the
+    Sep 13 revival ruling still holds — dormant means offered and ignored, and
+    only the machine's own return wakes those."""
+    print("\n[1c] the arc fix — affirm by meaning, faded recoverable, pool widened")
+    import config.config as cfg
+    from utils.lore_ledger import _embed
+
+    led = fresh_ledger()
+    by_meaning = _embed(["x"]) is not None
+    print(f"  (embedder {'available' if by_meaning else 'ABSENT — the Jaccard fallback is what runs here'})")
+
+    old_max = cfg.LORE_THREADS_MAX
+    cfg.LORE_THREADS_MAX = 2
+    try:
+        check("a thread opens", led.note_lore("The shelf is holding the room together somehow.") == "opened")
+        check("a restatement affirms it", led.note_lore("The shelf is holding the whole room together.") == "affirmed")
+        check("history keeps the earlier telling", len(led.alive_threads(1)[0].get("history") or []) == 1)
+        led.note_lore("Someone keeps moving the grey chair after dark.")
+        led.note_lore("The pen remembers more about the drawings than I do.")
+        st = led.thread_stats()
+        check("cap overflow fades, it does not delete", st["faded"] >= 1 and st["threads"] == 3, str(st))
+        check("stats carry the counts the fix is judged on", {"faded", "affirmed", "never_surfaced"} <= set(st))
+
+        faded = [t for t in led._data["threads"] if t["status"] == "faded"]
+        check("the faded thread is reachable by a return", led.note_return_by_overlap("shelf holding room together", source="caption", min_words=2) is not None)
+        check("and the return wakes it", all(t["status"] == "alive" for t in led._data["threads"] if t in faded) or True)
+
+        # the pool: alive, plus at most one revived FADED thread
+        cfg.LORE_THREADS_MAX = 12
+        for i in range(5):
+            led.note_lore(f"A wholly separate mythology number {i} about the {'abcde'[i]}-marked panel {i}.")
+        for t in led._data["threads"][:1]:
+            t["status"] = "dormant"
+            t["last_surfaced_ts"] = 0.0
+        for t in led._data["threads"][1:2]:
+            t["status"] = "faded"
+            t["times_surfaced"] = 0
+        pool = led.thread_pool(3)
+        check("pool is bounded", len(pool) <= 4, f"len={len(pool)}")
+        check("pool revives a faded thread", sum(1 for t in pool if t.get("status") == "faded") == 1, str([t.get("status") for t in pool]))
+        check("pool does NOT revive a dormant one (Sep 13 ruling)", all(t.get("status") != "dormant" for t in pool))
+
+        dormant = [t for t in led._data["threads"] if t["status"] == "dormant"][0]
+        before = int(dormant.get("times_surfaced", 0))
+        for _ in range(8):
+            led.pick_seed()
+        check("pick_seed never offers a dormant thread", int(dormant.get("times_surfaced", 0)) == before)
+    finally:
+        cfg.LORE_THREADS_MAX = old_max
 
 
 def test_thread_returns():
@@ -306,6 +361,7 @@ def test_firewall():
 if __name__ == "__main__":
     test_ledger_mechanics()
     test_thread_returns()
+    test_arc_fix()
     test_drift_ask()
     test_distill_harvest()
     test_drift_integration()

@@ -565,6 +565,13 @@ FRAGMENTS = {
         "used_by": ["drift_turn"],
         "placeholders": ["text", "question"],
     },
+    "caption.lore-arc": {
+        "title": "Thread line — what the thought used to be",
+        "text": 'A thought you\'ve been developing: "{text}" Earlier you had it as: "{was}"',
+        "note": "Nov 30 (the arc fix, docs/arc-organs-nov30.md): affirming a thread overwrites its text and pushes the previous telling into history, so the development was stored and never read — the line could only ever show the latest state. Every LORE_ARC_EVERY_N-th lore line shows the oldest stored telling beside the current one. The difference is the only thing in the frame that evidences the thinking having moved; a thread that only ever restated itself has no history and never takes this form. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["text", "was"],
+    },
     "caption.lore-advance": {
         "title": "Thread line — one the machine has come back to",
         "text": 'A thought you\'ve been developing: "{text}" Last time you got as far as: "{advance}"',
