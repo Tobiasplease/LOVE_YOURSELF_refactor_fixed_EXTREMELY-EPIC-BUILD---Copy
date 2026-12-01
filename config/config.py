@@ -169,6 +169,23 @@ OPEN_VOCAB_VOCABULARY = [
 # (proper nouns), abstractions, and person-words never compile. Ghosts —
 # promoted terms that never detect — are kept and logged (looking for what
 # isn't there is data), evicted first under cap pressure.
+# PERCEPTION REACHES THE VOICE (Dec 1 2026) — docs/perception-to-voice-dec1.md.
+# The detector's names had exactly ONE consumer: the 4-box preview overlay
+# (machine.py, get_detections_for_drawing). The circuit ran voice -> concept ->
+# promoted vocabulary -> detector -> registry -> gaze and never back, so the
+# detector could only ever confirm words the monologue had already produced and
+# no new name could enter. This line is the return path: one term in view that
+# the recent stream has NOT named, stated plainly, like the other attested
+# facts. The SELECTION carries the novelty; the wording must not, or the line
+# becomes an inventory — the north star's object-listing failure.
+# Under-fires by design: a term counts as already named if any of its words
+# appears in the stream, so it would rather stay quiet than tell the machine
+# about something it just discussed.
+UNNAMED_OBJECT_LINE_ENABLED = os.getenv("UNNAMED_OBJECT_LINE_ENABLED", "true").lower() in ("true", "1", "yes")
+UNNAMED_OBJECT_EVERY_N = int(os.getenv("UNNAMED_OBJECT_EVERY_N", 5))  # caption cycles between offers
+UNNAMED_OBJECT_TERM_COOLDOWN = float(os.getenv("UNNAMED_OBJECT_TERM_COOLDOWN", 900))  # a term named by this line waits this long
+UNNAMED_OBJECT_MIN_CONF = float(os.getenv("UNNAMED_OBJECT_MIN_CONF", 0.30))  # above the global floor: a name entering the voice needs more proof than a box
+
 OPEN_VOCAB_PROMOTION_ENABLED = True
 OPEN_VOCAB_PROMOTE_WINDOW = 300  # rolling window, in accepted captions
 OPEN_VOCAB_PROMOTE_THRESHOLD = 10  # captions in the window mentioning a term -> promote

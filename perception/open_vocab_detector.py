@@ -98,11 +98,12 @@ class OpenVocabDetectorThread(threading.Thread):
             c = self._term_crops.get(term)
             return dict(c) if c else None
 
-    def get_detections_for_drawing(self):
-        """Boxes still valid on screen, capped at OPEN_VOCAB_MAX_BOXES: best box
-        per term, new arrivals ranked before confident regulars. Tolerance must
-        sit above tremor jitter or the boxes flash; a real look-away hides them
-        (a box drawn after a turn points at nothing)."""
+    def _best_per_term_in_view(self):
+        """Best box per term from the last pass, IF that pass still describes
+        what is on screen: fresh enough, and the gaze has not turned away since
+        capture. Tolerance must sit above tremor jitter or boxes flash; a real
+        look-away invalidates the whole pass (a box drawn after a turn points
+        at nothing, and a term named after a turn may be out of frame)."""
         from vision.gaze import physics_state
 
         with self.lock:
@@ -116,8 +117,24 @@ class OpenVocabDetectorThread(threading.Thread):
         for d in dets:
             if d["conf"] > best_per_term.get(d["term"], {"conf": 0})["conf"]:
                 best_per_term[d["term"]] = d
-        ranked = sorted(best_per_term.values(), key=lambda d: (not d.get("novel", False), -d["conf"]))
+        return list(best_per_term.values())
+
+    def get_detections_for_drawing(self):
+        """Boxes still valid on screen, capped at OPEN_VOCAB_MAX_BOXES: new
+        arrivals ranked before confident regulars. Overlay only — this cap is
+        what the preview window shows, not what the detector found."""
+        ranked = sorted(self._best_per_term_in_view(), key=lambda d: (not d.get("novel", False), -d["conf"]))
         return ranked[:OPEN_VOCAB_MAX_BOXES]
+
+    def get_terms_in_view(self):
+        """Every term the last valid pass found, uncapped, strongest first
+        (Dec 1 — docs/perception-to-voice-dec1.md).
+
+        Same attestation as the overlay, different selection: the overlay is a
+        4-box display cap and was this detector's ONLY consumer of names. The
+        voice needs the whole set so it can be asked what is in view that the
+        monologue has not named."""
+        return sorted(self._best_per_term_in_view(), key=lambda d: -d["conf"])
 
     def _effective_floors(self):
         """Static per-term floors merged with audit discipline (a term that

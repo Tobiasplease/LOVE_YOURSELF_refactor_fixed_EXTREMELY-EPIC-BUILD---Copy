@@ -1892,6 +1892,64 @@ def pass_cue_text(at_ts: float = None) -> str:
     return P("caption.pass-cue")
 
 
+def get_unnamed_object_line(agent) -> str:
+    """One thing in view that the recent monologue has not named (Dec 1 —
+    docs/perception-to-voice-dec1.md).
+
+    The open-vocab detector's names reached only the preview overlay, so the
+    perception circuit ran voice -> concept -> promoted vocabulary -> detector
+    -> registry -> gaze and never back: it could confirm what the machine had
+    already said and introduce nothing. This is the return path.
+
+    Code-attested, like the absence line: the pass is fresh and the gaze has
+    not turned away since capture (get_terms_in_view). A term counts as already
+    named if ANY of its words is in the stream, which under-fires on purpose —
+    telling the machine about something it just discussed is the inventory
+    failure, and silence costs nothing here."""
+    try:
+        from config.config import (
+            UNNAMED_OBJECT_EVERY_N,
+            UNNAMED_OBJECT_LINE_ENABLED,
+            UNNAMED_OBJECT_MIN_CONF,
+            UNNAMED_OBJECT_TERM_COOLDOWN,
+        )
+
+        if not UNNAMED_OBJECT_LINE_ENABLED:
+            return ""
+        counter = getattr(agent, "_unnamed_object_counter", 0) + 1
+        agent._unnamed_object_counter = counter
+        if counter % max(UNNAMED_OBJECT_EVERY_N, 1) != 0:
+            return ""
+
+        from perception.open_vocab_detector import get_detector
+
+        det = get_detector()
+        if det is None:
+            return ""
+        in_view = [d for d in det.get_terms_in_view() if float(d.get("conf", 0)) >= UNNAMED_OBJECT_MIN_CONF]
+        if not in_view:
+            return ""
+
+        said = " ".join(list(getattr(agent, "_stream", []) or [])).lower()
+        now = time.time()
+        recent = dict(getattr(agent, "_unnamed_object_said", {}) or {})
+
+        for d in in_view:
+            term = (d.get("term") or "").strip()
+            if not term:
+                continue
+            if now - float(recent.get(term, 0.0)) < UNNAMED_OBJECT_TERM_COOLDOWN:
+                continue
+            if any(w for w in term.lower().split() if len(w) > 3 and w in said):
+                continue
+            recent[term] = now
+            agent._unnamed_object_said = {k: v for k, v in recent.items() if now - v < UNNAMED_OBJECT_TERM_COOLDOWN * 4}
+            return P("caption.unnamed").format(label=term)
+        return ""
+    except Exception:
+        return ""
+
+
 def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str = "idle") -> str:
     """The DELTA line: only what CHANGED since the last caption, delivered as a
     brief interruption to the ongoing thought — never a restatement of standing
@@ -2008,6 +2066,14 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
             parts.append(f"The {ev['term']} isn't where it was.")
     except Exception:
         pass
+
+    # Dec 1: and the other direction — something in view it has not named.
+    # Only when nothing louder is already in this line; a new name is the
+    # quietest fact here and must never displace a person or a change.
+    if not parts:
+        line = get_unnamed_object_line(agent)
+        if line:
+            parts.append(line)
 
     # Occasional time drift, so long stretches don't feel timeless — a light
     # nudge every few minutes, NOT a per-call clock readout.

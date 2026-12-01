@@ -565,6 +565,13 @@ FRAGMENTS = {
         "used_by": ["drift_turn"],
         "placeholders": ["text", "question"],
     },
+    "caption.unnamed": {
+        "title": "Something in view the monologue hasn't named (perception)",
+        "text": "The {label} is in view.",
+        "note": "Dec 1 (docs/perception-to-voice-dec1.md): the open-vocab detector's names reached only the preview overlay, so the perception loop ran voice -> vocabulary -> detector -> gaze and never back — the detector could confirm what the monologue had already said and could introduce nothing. Offered every UNNAMED_OBJECT_EVERY_N cycles: the strongest term in view, above UNNAMED_OBJECT_MIN_CONF, whose words are absent from the recent stream, per-term cooldown. Code-attested like caption.since-empty and the absence line — the pass is fresh and the gaze has not turned away. DELIBERATELY bare: the novelty lives in the selection, and any wording that points at the not-having-said-it ('you haven't mentioned') invites compliance and turns the line into an inventory. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["label"],
+    },
     "caption.lore-arc": {
         "title": "Thread line — what the thought used to be",
         "text": 'A thought you\'ve been developing: "{text}" Earlier you had it as: "{was}"',

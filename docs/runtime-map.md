@@ -19,6 +19,66 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## LIVE CHANGE Dec 1 2026 — the detector's names reach the voice
+
+Design: `docs/perception-to-voice-dec1.md`. Tests:
+`debug/test_unnamed_object_line.py` (detector stubbed; no YOLO or camera).
+
+Artist: the object detection "is kind of half baked… all it does is assign a
+select room of about 5 labels to objects that are adjacent."
+
+**The five labels were the overlay cap.** `get_detections_for_drawing()` had ONE
+consumer in the codebase — `machine.py:1759`, the magenta-box preview loop —
+capped at `OPEN_VOCAB_MAX_BOXES` (4), best-per-term, hidden once the gaze drifts
+6°. That display cap was the detector's only reader of NAMES.
+
+**The circuit was closed.** voice → concept → `vocab_promotion.set_vocabulary`
+→ detector → `spatial_registry` → gaze glance → voice. Every arrow live, and
+none running back: the three places detections touched the caption frame
+(absence event, `caption.investigate`, `verified_recently_matching`) are all
+meta rather than naming, and `get_familiarity_line`'s labels come from ChromaDB
+concepts extracted from caption TEXT. So the detector could only confirm words
+the monologue had already produced. Seed vocabulary 16 terms; promotion only
+adds nouns the monologue already repeats.
+
+**`caption.unnamed`** is the return path: one term in view the recent stream has
+not named, stated plainly.
+
+| what | where |
+|---|---|
+| uncapped term accessor | `open_vocab_detector.get_terms_in_view()` |
+| shared attestation | `_best_per_term_in_view()` — extracted from `get_detections_for_drawing`, so the overlay and the voice cannot drift apart on what "in view" means |
+| the line | `prompts.get_unnamed_object_line`, in `build_situational_line` under `if not parts` — the quietest fact there, never displaces a person or a change |
+| dose | `UNNAMED_OBJECT_EVERY_N` 5 cycles, `UNNAMED_OBJECT_MIN_CONF` 0.30, `UNNAMED_OBJECT_TERM_COOLDOWN` 900s |
+
+Bare wording on purpose (`"The {label} is in view."`) — the novelty is in the
+selection, and any "you haven't mentioned it" phrasing invites compliance and
+makes it an inventory. Under-fires on purpose: a term is treated as named if ANY
+of its words (>3 chars) is in the stream, so "basket" suppresses "wire basket".
+
+Off: `UNNAMED_OBJECT_LINE_ENABLED=false`.
+
+**Known tension, NOT addressed (see the design note).** The two eyes are
+inverted: YOLO-World reads the full frame on its own CPU pass, while the VLM's
+caption image follows attention down to `ATTENTION_IMAGE_TOKENS_MIN` = 256
+against the ≥1024 Qwen-VL needs for grounding. The accurate eye was mute; the
+talkative eye is squinting. Deliberate trade (`attention.py`), but it means
+discovery is hardest when the machine has most time to look.
+
+**Also queued:** `label_audit` only audits terms with `LABEL_AUDIT_MIN_HITS` (5)
+— i.e. already in the vocabulary — so it refines names instead of finding
+objects. Pointing it at unmatched regions turns its existing one-call-per-ten-
+minutes into the discovery channel. That is the bigger of the two remaining.
+
+**Ruled out:** burning text into the camera frame (imprinting; 3.8 is a stronger
+document-follower and would transcribe; and the frame passes through ControlNet
+into the plotted drawings). Same information as prompt text costs none of it.
+
+**Not runtime-verified** — no YOLO weights, camera, chromadb or GPU in the
+container the change was written in. The stubbed tests pass and three of five
+neighbouring suites still pass (two need cv2); `get_terms_in_view` against real
+detector output has never executed.
+
 ## LIVE CHANGE Nov 30 2026 — the lore ledger stops selecting against development
 
 Design: `docs/arc-organs-nov30.md`. Inspector: `python debug/lore_stats.py
