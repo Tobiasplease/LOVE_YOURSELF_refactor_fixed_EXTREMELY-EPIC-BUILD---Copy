@@ -5,9 +5,10 @@ whether a full rewrite could develop where the year-old system went stationary.
 Three parts, nothing else:
 
   LOOK    a note when the room changes; silence stretches when it does not.
-          The prompt is the image, the page, and the last few notes quoted
-          back as notes — never as the model's own turns (self-conditioning:
-          the model's own text in context is what drags it to a fixed point).
+          The room's turn is the image alone; the frame line and the dated
+          page are the only text. None of its own recent words come back
+          (self-conditioning: its own text in context is what drags it to a
+          fixed point — and, quoted, what it continues as a story).
   NOTES   append-only, raw, never summarised. Summaries of summaries contract.
   PAGE    one page the machine keeps, rewritten every ~45 min by a slow pass
           with thinking on. The editor reads raw notes, one stretch from far
@@ -53,15 +54,17 @@ IMAGE_W, IMAGE_H = int(os.getenv("CLONE_IMAGE_W", CAPTURE_W)), int(os.getenv("CL
 
 FRAME = os.getenv(
     "CLONE_FRAME",
-    "You are a mind, observing your surroundings through your eyes. You keep a notebook.",
+    "You are a mind, observing your surroundings through your eyes.",
 )
 
 MIN_GAP_S = float(os.getenv("CLONE_MIN_GAP_S", 15))
 QUIET_GAP_START_S = float(os.getenv("CLONE_QUIET_GAP_START_S", 60))
 QUIET_GAP_MAX_S = float(os.getenv("CLONE_QUIET_GAP_MAX_S", 1200))
 CHANGE_THRESHOLD = float(os.getenv("CLONE_CHANGE_THRESHOLD", 6.0))
-TOKENS_QUIET, TOKENS_CHANGE = 90, 220
-RECENT_NOTES = int(os.getenv("CLONE_RECENT_NOTES", 5))
+# A ceiling, not a length: it stops when it is done, one word or "…" included.
+# A cut-off sentence is a request to continue a text, which is how the quoted
+# notes became a horror story in fourteen calls.
+NOTE_MAX_TOKENS = int(os.getenv("CLONE_NOTE_MAX_TOKENS", 400))
 
 EDIT_EVERY_S = float(os.getenv("CLONE_EDIT_EVERY_S", 2700))
 EDIT_MIN_NOTES = 12
@@ -87,6 +90,8 @@ PAGES_DIR = os.path.join(STATE, "pages")
 FRAMES_DIR = os.path.join(STATE, "frames")
 CALLS_PATH = os.path.join(STATE, "calls.jsonl")
 LIVE_PATH = os.path.join(STATE, "live.txt")
+LIVE_PROMPT_PATH = os.path.join(STATE, "live_prompt.json")
+PROMPTS_LOG = os.path.join(STATE, "prompts.jsonl")
 
 
 def now_iso(ts=None):
@@ -182,13 +187,14 @@ def encode(frame):
     return buf.tobytes()
 
 
-def ask(messages, max_tokens, thinking=False, kind="note", timeout=600):
+def ask(messages, max_tokens, thinking=False, kind="note", timeout=600, sampling=None):
     payload = {
         "messages": messages,
         "max_tokens": max_tokens,
         "cache_prompt": True,
         "chat_template_kwargs": {"enable_thinking": thinking},
         **SAMPLING,
+        **(sampling or {}),
     }
     if thinking:
         payload["temperature"] = 0.7
@@ -196,7 +202,8 @@ def ask(messages, max_tokens, thinking=False, kind="note", timeout=600):
     r = requests.post(f"{SERVER}/v1/chat/completions", json=payload, timeout=timeout)
     if r.status_code != 200:
         raise requests.RequestException(f"{r.status_code}: {r.text[:300]}")
-    msg = r.json()["choices"][0]["message"]
+    choice = r.json()["choices"][0]
+    msg = choice["message"]
     text = _THINK.sub("", msg.get("content") or "").strip()
     printable = [
         {**m, "content": [c if c.get("type") == "text" else {"type": "image"} for c in m["content"]]} if isinstance(m["content"], list) else m
@@ -211,9 +218,10 @@ def ask(messages, max_tokens, thinking=False, kind="note", timeout=600):
             "messages": printable,
             "reasoning": (msg.get("reasoning_content") or "")[:6000],
             "response": text,
+            "finish": choice.get("finish_reason"),
         },
     )
-    return text
+    return text, choice.get("finish_reason")
 
 
 class Mind:
@@ -230,50 +238,102 @@ class Mind:
         self.last_note_ts = 0.0
         self.last_note_thumb = None
         self.editing = False
+        self.busy = False
+        self.frames_dir = FRAMES_DIR
+        self.look_now = threading.Event()
+        self.last_prompt = ""
+        self.live = {
+            "v": 1,
+            "ts": time.time(),
+            "system": FRAME,
+            "user": "",
+            "max_tokens": NOTE_MAX_TOKENS,
+            "temperature": SAMPLING["temperature"],
+            "xtc_probability": SAMPLING["xtc_probability"],
+            "show_page": True,
+        }
+        try:
+            with open(LIVE_PROMPT_PATH) as f:
+                self.live.update(json.load(f))
+        except (OSError, ValueError):
+            append_jsonl(PROMPTS_LOG, self.live)
         print(f"[mind] run {self.run_id} — {len(self.notes)} notes, {len(self.pages)} page versions on disk")
 
     # ---- LOOK -------------------------------------------------------------
 
+    # ---- LIVE PANEL (clone/ui.py) ------------------------------------------
+
+    def set_live(self, data):
+        live = dict(self.live)
+        for key, cast in (("system", str), ("user", str), ("max_tokens", int), ("temperature", float), ("xtc_probability", float), ("show_page", bool)):
+            if key in data:
+                try:
+                    live[key] = cast(data[key])
+                except (TypeError, ValueError):
+                    pass
+        live["max_tokens"] = max(1, min(2000, live["max_tokens"]))
+        live["v"], live["ts"] = self.live["v"] + 1, time.time()
+        self.live = live
+        with open(LIVE_PROMPT_PATH, "w") as f:
+            json.dump(live, f, ensure_ascii=False, indent=2)
+        append_jsonl(PROMPTS_LOG, live)
+        print(f"\n[ui] prompt v{live['v']} applied")
+        return live
+
+    def ui_state(self, after):
+        notes = [n for n in self.notes if n["ts"] > after][-200:]
+        return {
+            "notes": notes,
+            "total_notes": len(self.notes),
+            "pages": len(self.pages),
+            "page": self.pages[-1]["text"] if self.pages else "",
+            "live": self.live,
+            "last_prompt": self.last_prompt,
+            "busy": self.busy,
+        }
+
     def note_prompt(self, frame):
-        system = FRAME
-        if self.pages:
+        live = self.live
+        system = live["system"]
+        if self.pages and live["show_page"]:
             p = self.pages[-1]
             system += f"\n\nA page you wrote on {human_when(p['ts'])}:\n\n{p['text']}"
-        recent = self.notes[-RECENT_NOTES:]
-        lines = []
-        if recent:
-            lines.append("Your last notes, oldest first:")
-            lines += [f"> {n['text']}" for n in recent]
-            lines.append("")
-        # Dec 8: never "something has changed" — told there was a change, it
-        # found one (a sculpted head raised a glass). Change sets when and how
-        # long; what changed is for the eyes to say.
-        lines.append("Write your next note.")
+        # The room's turn is the image and nothing else (Dec 8). No quoted
+        # notes: its own prose outweighed the picture and it continued the
+        # prose. No instruction: "write your next note" made it a writer, and
+        # "something has changed" made it find a change. Memory is the page.
         jpg = encode(frame)
-        user = [
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64.b64encode(jpg).decode()}"}},
-            {"type": "text", "text": "\n".join(lines)},
-        ]
+        user = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64.b64encode(jpg).decode()}"}}]
+        if live["user"].strip():
+            user.append({"type": "text", "text": live["user"]})
+        self.last_prompt = f"SYSTEM:\n{system}\n\nUSER:\n[image {IMAGE_W}×{IMAGE_H}]" + (f"\n{live['user']}" if live["user"].strip() else "")
         return [{"role": "system", "content": system}, {"role": "user", "content": user}], jpg
 
-    def maybe_note(self, frame):
+    def maybe_note(self, frame, force=False):
         t = time.time()
         th = thumb(frame)
         since = t - self.last_note_ts
         change = change_between(th, self.last_note_thumb)
         changed = change >= CHANGE_THRESHOLD
-        if since < MIN_GAP_S or (not changed and since < self.quiet_gap):
+        if not force and (since < MIN_GAP_S or (not changed and since < self.quiet_gap)):
             return
+        live = self.live
+        self.busy = True
         self.quiet_gap = QUIET_GAP_START_S if changed else min(QUIET_GAP_MAX_S, self.quiet_gap * 1.6)
-        salience = min(1.0, change / (CHANGE_THRESHOLD * 4))
-        budget = int(TOKENS_QUIET + (TOKENS_CHANGE - TOKENS_QUIET) * salience) if changed else TOKENS_QUIET
         try:
             messages, jpg = self.note_prompt(frame)
-            text = ask(messages, budget, kind="note")
+            text, finish = ask(
+                messages,
+                live["max_tokens"],
+                kind="note",
+                sampling={"temperature": live["temperature"], "xtc_probability": live["xtc_probability"]},
+            )
         except requests.RequestException as e:
             print(f"[look] call failed: {e}")
             self.last_note_ts = t
             return
+        finally:
+            self.busy = False
         self.last_note_ts, self.last_note_thumb = t, th
         if not text:
             return
@@ -281,18 +341,18 @@ class Mind:
         with open(os.path.join(FRAMES_DIR, frame_name), "wb") as f:
             f.write(jpg)
         sharp = round(float(cv2.Laplacian(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()), 1)
-        note = {"ts": t, "text": text, "change": round(change, 2), "budget": budget, "frame": frame_name, "sharpness": sharp}
+        note = {"ts": t, "text": text, "change": round(change, 2), "hit_cap": finish == "length", "prompt_v": live["v"], "frame": frame_name, "sharpness": sharp}
         self.notes.append(note)
         append_jsonl(NOTES_PATH, note)
         append_jsonl(self.event_log, {"type": "caption", "timestamp": t, "iso_timestamp": now_iso(t), "run_id": self.run_id, "caption": text})
         with open(LIVE_PATH, "a") as f:
             f.write(f"{now_iso(t)[11:16]}  {text}\n")
-        print(f"\n[{now_iso(t)[11:19]}] (Δ{change:.1f}, {budget}t)  {text}")
+        print(f"\n[{now_iso(t)[11:19]}] (Δ{change:.1f}{', CAP' if finish == 'length' else ''})  {text}")
 
     # ---- PAGE -------------------------------------------------------------
 
     def far_stretch(self):
-        """Five consecutive notes from far back: a week+ if the notebook is
+        """Five consecutive notes from far back: a week+ if the record is
         that old, else its first third. Chosen at random — not by similarity
         to now, which would only ever bring back what resembles the present."""
         if len(self.notes) < 40:
@@ -319,7 +379,7 @@ class Mind:
                 break
             body.append(line)
             used += len(line)
-        parts = [FRAME, ""]
+        parts = [self.live["system"], ""]
         if self.pages:
             parts += [f"Your page, as you last wrote it ({human_when(self.pages[-1]['ts'])}):", self.pages[-1]["text"], ""]
         else:
@@ -330,8 +390,8 @@ class Mind:
                 parts += [f"Your page as it was {label} ({human_when(old['ts'])}):", old["text"], ""]
         far = self.far_stretch()
         if far:
-            parts += [f"Notes you wrote long ago ({human_when(far[0]['ts'])}):"] + [f"> {n['text']}" for n in far] + [""]
-        parts += ["Everything you have noted since the page was last written:"] + body + [""]
+            parts += [f"Things you said long ago ({human_when(far[0]['ts'])}):"] + [f"> {n['text']}" for n in far] + [""]
+        parts += ["Everything you have said since the page was last written:"] + body + [""]
         parts += [
             "Rewrite the page. It is yours alone: nobody else reads it, and it has no required form. "
             "Keep what still holds, change what has changed, let go of what no longer matters. "
@@ -346,7 +406,7 @@ class Mind:
         self.editing = True
         try:
             print("\n[page] rewriting…")
-            text = ask(self.edit_prompt(), PAGE_MAX_TOKENS + 4000, thinking=True, kind="page", timeout=1800)
+            text, _ = ask(self.edit_prompt(), PAGE_MAX_TOKENS + 4000, thinking=True, kind="page", timeout=1800)
             if len(text) < 40:
                 print(f"[page] editor returned too little ({len(text)} chars); keeping the old page")
                 return
@@ -373,6 +433,9 @@ def main():
         sys.exit(f"llama-server is not answering at {SERVER}")
     mind = Mind()
     eye = Eye()
+    import ui
+
+    ui.start(mind, eye)
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -380,11 +443,12 @@ def main():
         time.sleep(0.2)
     time.sleep(2)  # let auto-exposure settle before the first look
     while not stop.is_set():
+        forced = mind.look_now.wait(1.0)
+        mind.look_now.clear()
         frame = eye.latest()
-        if frame is not None:
-            mind.maybe_note(frame)
+        if frame is not None and not stop.is_set():
+            mind.maybe_note(frame, force=forced)
             mind.maybe_edit()
-        stop.wait(1.0)
     eye.close()
     print("\n[mind] stopped")
 
