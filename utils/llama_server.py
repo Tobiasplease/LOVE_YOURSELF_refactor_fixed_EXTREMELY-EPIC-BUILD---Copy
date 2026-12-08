@@ -137,12 +137,18 @@ def _apply_caption_thinking(messages: list, payload: dict, prefill: str, prompt_
     budget = int(getattr(_c, "CAPTION_THINKING_BUDGET", 200))
     payload["chat_template_kwargs"] = {"enable_thinking": True}
     payload["reasoning_budget_tokens"] = budget
+    # Dec 8: cut off mid-sentence, the thinking spilled into the reply ("Let me
+    # re-look. In frame 1 (the first image)…", a literal "</thinking>"). This
+    # line ends the hidden thought cleanly before the server closes it; it is
+    # in the reasoning, never in the voice.
+    payload["reasoning_budget_message"] = str(getattr(_c, "CAPTION_THINKING_BUDGET_MESSAGE", " That's enough looking."))
     payload["max_tokens"] = int(payload.get("max_tokens", 110)) + budget
     payload["_caption_thinking"] = True
     return ""
 
 
 _ENDS = (".", "!", "?", "…", '"', "”", "'", "’", ")")
+_STRAY_THINK_TAG = re.compile(r"</?think(?:ing)?>\s*", re.I)
 
 
 def _settle_thinking_reply(payload: dict, text: str) -> str:
@@ -154,7 +160,7 @@ def _settle_thinking_reply(payload: dict, text: str) -> str:
     ("Oh. Right."). A reply with no sentence end at all trails off instead."""
     if not payload.get("_caption_thinking"):
         return text
-    t = (text or "").rstrip()
+    t = _STRAY_THINK_TAG.sub("", text or "").strip()
     if not t or t.endswith(_ENDS):
         return t
     cut = max(t.rfind(". "), t.rfind("! "), t.rfind("? "), t.rfind("… "), t.rfind(".\n"), t.rfind("?\n"), t.rfind("!\n"))

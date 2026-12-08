@@ -1003,6 +1003,9 @@ CAPTION_NUM_PREDICT_INWARD = int(os.getenv("CAPTION_NUM_PREDICT_INWARD", 70))  #
 # Reasoning is logged to event_log/caption_thinking.jsonl.
 CAPTION_THINKING = os.getenv("CAPTION_THINKING", "false").lower() in ("true", "1", "yes")
 CAPTION_THINKING_BUDGET = int(os.getenv("CAPTION_THINKING_BUDGET", 200))
+# Appended to the hidden reasoning when the budget runs out, so the thought
+# closes instead of spilling into the reply. Never reaches the voice.
+CAPTION_THINKING_BUDGET_MESSAGE = os.getenv("CAPTION_THINKING_BUDGET_MESSAGE", " That's enough looking.")
 CAPTION_SHORT_BEAT_P = float(os.getenv("CAPTION_SHORT_BEAT_P", 0.3))
 CAPTION_SHORT_BEAT_TOKENS = int(os.getenv("CAPTION_SHORT_BEAT_TOKENS", 14))  # a word or a short clause
 
