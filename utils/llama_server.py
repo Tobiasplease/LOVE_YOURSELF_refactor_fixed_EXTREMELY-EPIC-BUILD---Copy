@@ -120,7 +120,12 @@ def _apply_caption_thinking(messages: list, payload: dict, prefill: str, prompt_
     if prompt_type not in _CAPTION_TYPES or not getattr(_c, "CAPTION_THINKING", False):
         return prefill
     if messages and messages[-1].get("role") == "assistant":
-        seam = messages.pop().get("content") or ""
+        # Only up to its last whole sentence: a seam cut mid-word at the token
+        # cap ("…which way it po") was completed as the next reply's opening
+        # ("ints.") — four "points." openings in one run (Dec 8).
+        seam = _trim_to_sentence(messages.pop().get("content") or "").rstrip()
+        if seam and not seam.endswith((".", "!", "?", "…", '"', "”")):
+            seam += "…"
         prev = next((m for m in reversed(messages[:-1]) if m.get("role") == "assistant"), None)
         if prev is not None and isinstance(prev.get("content"), str):
             prev["content"] = (prev["content"].rstrip() + " " + seam).strip()
