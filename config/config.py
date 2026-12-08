@@ -82,6 +82,11 @@ VIDEO_NATIVE_ALWAYS = os.getenv("VIDEO_NATIVE_ALWAYS", "true").lower() in ("true
 VIDEO_NATIVE_FRAMES = int(os.getenv("VIDEO_NATIVE_FRAMES", 4))
 VIDEO_NATIVE_FPS = float(os.getenv("VIDEO_NATIVE_FPS", 4.0))
 VIDEO_NATIVE_SCALE = os.getenv("VIDEO_NATIVE_SCALE", "960:540")
+# Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
+# the frames before the server pairs them into super-frames; CRF 16 at
+# "veryfast" keeps the detail for a few ms more. Defaults are the old encode.
+VIDEO_CLIP_PRESET = os.getenv("VIDEO_CLIP_PRESET", "ultrafast")
+VIDEO_CLIP_CRF = os.getenv("VIDEO_CLIP_CRF", "")
 MOTION_THRESHOLD = float(os.getenv("MOTION_THRESHOLD", "0.015"))  # frame diff below this = static, use a single image
 # How many frames a video call actually sends (Aug 2). The buffer collects up to
 # six; six were being sent, ~4k image tokens per call, and on the 27B that is
@@ -990,6 +995,14 @@ CAPTION_DRY_LAST_N = int(os.getenv("CAPTION_DRY_LAST_N", 384))
 # sentences; zero one-word thoughts). Budgets now shape a thought, not a paragraph.
 CAPTION_NUM_PREDICT = int(os.getenv("CAPTION_NUM_PREDICT", 38))  # one or two sentences
 CAPTION_NUM_PREDICT_INWARD = int(os.getenv("CAPTION_NUM_PREDICT_INWARD", 70))  # inward / close-look beats
+# Dec 8: a short look before speaking (utils/llama_server._apply_caption_thinking).
+# The voice glances and takes a mannequin for a person; with thinking on it can
+# scrutinise where nobody reads, then answer in its own words. BUDGET is a hard
+# cap on thinking tokens (~30 tok/s here: 200 ≈ 6-7 s extra per caption). The
+# hybrid prefill cannot ride with thinking, so the seam folds into the stream.
+# Reasoning is logged to event_log/caption_thinking.jsonl.
+CAPTION_THINKING = os.getenv("CAPTION_THINKING", "false").lower() in ("true", "1", "yes")
+CAPTION_THINKING_BUDGET = int(os.getenv("CAPTION_THINKING_BUDGET", 200))
 CAPTION_SHORT_BEAT_P = float(os.getenv("CAPTION_SHORT_BEAT_P", 0.3))
 CAPTION_SHORT_BEAT_TOKENS = int(os.getenv("CAPTION_SHORT_BEAT_TOKENS", 14))  # a word or a short clause
 
