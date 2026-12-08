@@ -31,6 +31,11 @@ VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING
 
 rm -f "$STOP_FILE"
 tmux kill-session -t "$SESSION_NAME" 2>/dev/null
+# Dec 8: killing the last session takes the tmux server down with it, and a
+# new-session issued in that instant attaches to the dying server ("server
+# exited unexpectedly") — the restart left nothing running. Wait it out.
+for _ in $(seq 1 20); do tmux has-session -t "$SESSION_NAME" 2>/dev/null || break; sleep 0.25; done
+sleep 1
 
 tmux new-session -d -s "$SESSION_NAME" -n Machine
 tmux send-keys -t "$SESSION_NAME:0" "cd $REPO" C-m
