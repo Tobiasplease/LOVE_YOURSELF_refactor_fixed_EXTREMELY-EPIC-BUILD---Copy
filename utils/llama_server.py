@@ -142,6 +142,25 @@ def _apply_caption_thinking(messages: list, payload: dict, prefill: str, prompt_
     return ""
 
 
+_ENDS = (".", "!", "?", "…", '"', "”", "'", "’", ")")
+
+
+def _settle_thinking_reply(payload: dict, text: str) -> str:
+    """A thinking-mode reply that ran into its cap ends on its last whole
+    sentence (Dec 8). The captioner scales the reply budget down to 14 tokens
+    on some beats; after the thinking, that cut a fresh sentence at nine words
+    ("Oh. Right. There's no paper on that desk anyway,") and the next call
+    completed the fragment. Trimmed, the short beat stays short and whole
+    ("Oh. Right."). A reply with no sentence end at all trails off instead."""
+    if not payload.get("_caption_thinking"):
+        return text
+    t = (text or "").rstrip()
+    if not t or t.endswith(_ENDS):
+        return t
+    cut = max(t.rfind(". "), t.rfind("! "), t.rfind("? "), t.rfind("… "), t.rfind(".\n"), t.rfind("?\n"), t.rfind("!\n"))
+    return t[: cut + 1] if cut > 0 else t + "…"
+
+
 def _log_thinking(payload: dict, reasoning: str, response: str, data: Optional[dict] = None) -> None:
     """The look nobody reads, kept where the artist can (event_log/caption_thinking.jsonl)."""
     if not payload.get("_caption_thinking"):
@@ -1006,6 +1025,8 @@ def query_llama_server(
 
         response_text = _clean_continuation(response_text, prefill)
 
+        response_text = _settle_thinking_reply(payload, response_text)
+
         _log_thinking(payload, reasoning_text, response_text, locals().get("data"))
 
         _dump_frame(messages, prompt_type, response_text, log_dir)
@@ -1185,6 +1206,7 @@ def _query_native_video(
     data = response.json()
     response_text = _clean_continuation(data.get("choices", [{}])[0].get("message", {}).get("content", ""), prefill)
     reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
+    response_text = _settle_thinking_reply(payload, response_text)
     _log_thinking(payload, reasoning_text, response_text, data)
     _usage = data.get("usage", {}) or {}
     print(
@@ -1314,6 +1336,8 @@ def _query_multi_image(
         reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
 
     response_text = _clean_continuation(response_text, prefill)
+
+    response_text = _settle_thinking_reply(payload, response_text)
 
     _log_thinking(payload, reasoning_text, response_text)
 
@@ -1466,6 +1490,8 @@ def _query_superframe(
         reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
 
     response_text = _clean_continuation(response_text, prefill)
+
+    response_text = _settle_thinking_reply(payload, response_text)
 
     _log_thinking(payload, reasoning_text, response_text)
 
