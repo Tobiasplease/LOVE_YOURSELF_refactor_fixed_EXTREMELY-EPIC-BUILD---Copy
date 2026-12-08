@@ -45,7 +45,11 @@ STATE = os.getenv("CLONE_STATE_DIR", os.path.join(HERE, "state"))
 SERVER = os.getenv("LLAMA_SERVER_URL", "http://localhost:8080")
 
 CAMERA_INDEX = int(os.getenv("CLONE_CAMERA_INDEX", 0))
-IMAGE_W, IMAGE_H = 1344, 768  # ~1000 vision tokens at 32px per token: enough to ground
+# The sensor's full MJPG mode, sent as captured: 80×45 = 3600 vision tokens at
+# 32 px per token. Dec 8: both systems had opened it at 1280×720 YUYV — a
+# quarter of the pixels — and a sculpted head on a shelf got ~9 tokens.
+CAPTURE_W, CAPTURE_H = int(os.getenv("CLONE_CAPTURE_W", 2560)), int(os.getenv("CLONE_CAPTURE_H", 1440))
+IMAGE_W, IMAGE_H = int(os.getenv("CLONE_IMAGE_W", CAPTURE_W)), int(os.getenv("CLONE_IMAGE_H", CAPTURE_H))
 
 FRAME = os.getenv(
     "CLONE_FRAME",
@@ -80,6 +84,7 @@ _THINK = re.compile(r"<think>.*?(</think>|\Z)\s*", re.S)
 
 NOTES_PATH = os.path.join(STATE, "notes.jsonl")
 PAGES_DIR = os.path.join(STATE, "pages")
+FRAMES_DIR = os.path.join(STATE, "frames")
 CALLS_PATH = os.path.join(STATE, "calls.jsonl")
 LIVE_PATH = os.path.join(STATE, "live.txt")
 
@@ -118,8 +123,10 @@ class Eye:
         self.cap = cv2.VideoCapture(CAMERA_INDEX)
         if not self.cap.isOpened():
             sys.exit("Could not open the camera. Is machine.py still running?")
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAPTURE_W)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAPTURE_H)
+        print(f"[eye] {int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))}×{int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))}")
         try:
             with open(os.path.join(REPO, "camera_settings.json")) as f:
                 s = json.load(f)
@@ -127,7 +134,6 @@ class Eye:
                 ("brightness", cv2.CAP_PROP_BRIGHTNESS),
                 ("contrast", cv2.CAP_PROP_CONTRAST),
                 ("saturation", cv2.CAP_PROP_SATURATION),
-                ("sharpness", cv2.CAP_PROP_SHARPNESS),
             ):
                 if key in s:
                     self.cap.set(prop, s[key])
@@ -171,9 +177,9 @@ def change_between(a, b):
 
 
 def encode(frame):
-    img = cv2.resize(frame, (IMAGE_W, IMAGE_H), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])
-    return base64.b64encode(buf.tobytes()).decode()
+    img = frame if frame.shape[1::-1] == (IMAGE_W, IMAGE_H) else cv2.resize(frame, (IMAGE_W, IMAGE_H), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    return buf.tobytes()
 
 
 def ask(messages, max_tokens, thinking=False, kind="note", timeout=600):
@@ -213,6 +219,7 @@ def ask(messages, max_tokens, thinking=False, kind="note", timeout=600):
 class Mind:
     def __init__(self):
         os.makedirs(PAGES_DIR, exist_ok=True)
+        os.makedirs(FRAMES_DIR, exist_ok=True)
         self.run_id = uuid.uuid4().hex[:8]
         self.event_log = os.path.join(STATE, f"{self.run_id}-event-log.json")
         self.notes = read_jsonl(NOTES_PATH)
@@ -227,7 +234,7 @@ class Mind:
 
     # ---- LOOK -------------------------------------------------------------
 
-    def note_prompt(self, frame, changed):
+    def note_prompt(self, frame):
         system = FRAME
         if self.pages:
             p = self.pages[-1]
@@ -238,9 +245,16 @@ class Mind:
             lines.append("Your last notes, oldest first:")
             lines += [f"> {n['text']}" for n in recent]
             lines.append("")
-        lines.append("Something in front of you has changed. Write your next note." if changed else "Write your next note.")
-        user = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encode(frame)}"}}, {"type": "text", "text": "\n".join(lines)}]
-        return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        # Dec 8: never "something has changed" — told there was a change, it
+        # found one (a sculpted head raised a glass). Change sets when and how
+        # long; what changed is for the eyes to say.
+        lines.append("Write your next note.")
+        jpg = encode(frame)
+        user = [
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64.b64encode(jpg).decode()}"}},
+            {"type": "text", "text": "\n".join(lines)},
+        ]
+        return [{"role": "system", "content": system}, {"role": "user", "content": user}], jpg
 
     def maybe_note(self, frame):
         t = time.time()
@@ -254,7 +268,8 @@ class Mind:
         salience = min(1.0, change / (CHANGE_THRESHOLD * 4))
         budget = int(TOKENS_QUIET + (TOKENS_CHANGE - TOKENS_QUIET) * salience) if changed else TOKENS_QUIET
         try:
-            text = ask(self.note_prompt(frame, changed), budget, kind="note")
+            messages, jpg = self.note_prompt(frame)
+            text = ask(messages, budget, kind="note")
         except requests.RequestException as e:
             print(f"[look] call failed: {e}")
             self.last_note_ts = t
@@ -262,7 +277,11 @@ class Mind:
         self.last_note_ts, self.last_note_thumb = t, th
         if not text:
             return
-        note = {"ts": t, "text": text, "change": round(change, 2), "budget": budget}
+        frame_name = f"{now_iso(t).replace(':', '')}.jpg"
+        with open(os.path.join(FRAMES_DIR, frame_name), "wb") as f:
+            f.write(jpg)
+        sharp = round(float(cv2.Laplacian(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()), 1)
+        note = {"ts": t, "text": text, "change": round(change, 2), "budget": budget, "frame": frame_name, "sharpness": sharp}
         self.notes.append(note)
         append_jsonl(NOTES_PATH, note)
         append_jsonl(self.event_log, {"type": "caption", "timestamp": t, "iso_timestamp": now_iso(t), "run_id": self.run_id, "caption": text})
