@@ -1627,8 +1627,15 @@ ATTENTION_BUMP_NEW_VIEW = float(os.getenv("ATTENTION_BUMP_NEW_VIEW", 0.3))  # a 
 ATTENTION_CURIOUS = float(os.getenv("ATTENTION_CURIOUS", 0.5))  # below: the gaze settles (zone holds, lottery slows)
 ATTENTION_WAKE = float(os.getenv("ATTENTION_WAKE", 0.75))  # a settled gaze wakes only above this (hysteresis, Sep 12 12:20)
 ATTENTION_BUMP_MOTION = float(os.getenv("ATTENTION_BUMP_MOTION", 0.4))  # motion/salience with nobody believed present ADDS this; a person snaps to 1.0
-ATTENTION_IMAGE_TOKENS_MAX = int(os.getenv("ATTENTION_IMAGE_TOKENS_MAX", 1024))
-ATTENTION_IMAGE_TOKENS_MIN = int(os.getenv("ATTENTION_IMAGE_TOKENS_MIN", 256))
+# Dec 8: 256–1024 → 1024–2304. The lean-mind clone, at the sensor's full
+# 2560×1440 and ~3600 tokens, told sculpted heads from people unprompted ("a
+# mannequin head wearing headphones", "a realistic dummy") where 1280×720 had
+# them as "the man on the floor". Aug 17 already measured that Qwen-VL needs
+# ≥1024 to ground, so the corner-of-the-eye floor was below what it can read.
+# The native clip pairs 4 frames into 2 super-frames at this size, so the
+# ceiling is 2304 (2048×1152), not 3600: ~4.6k image tokens per clip at most.
+ATTENTION_IMAGE_TOKENS_MAX = int(os.getenv("ATTENTION_IMAGE_TOKENS_MAX", 2304))
+ATTENTION_IMAGE_TOKENS_MIN = int(os.getenv("ATTENTION_IMAGE_TOKENS_MIN", 1024))
 # MODEL RELOAD AFTER A DRAWING (Sep 12 17:45): the handoff unloads the language model for
 # ComfyUI; the reload afterwards must WAIT for the card. ComfyUI's /free takes longer than the
 # old two-second retry window, and the machine was lost for 35 minutes. Before each start,
@@ -1756,8 +1763,15 @@ CAMERA_2_HEIGHT = int(os.getenv("CAMERA_2_HEIGHT", "480"))
 CAMERA_2_FPS = int(os.getenv("CAMERA_2_FPS", "15"))
 
 # === CAMERA RESOLUTION ===
-CAMERA_WIDTH = 1280  # 720p for smooth 30fps live feed
-CAMERA_HEIGHT = 720  # LLM snapshots use this resolution
+CAMERA_WIDTH = 1280  # the pipeline frame: detectors, paper/ArUco, gaze, preview
+CAMERA_HEIGHT = 720
+# Dec 8: what the sensor delivers (MJPG). The camera was opened at 1280×720
+# YUYV, a quarter of its pixels; the model's picture now comes from the full
+# capture (captioner + frame buffer), and every other consumer gets the frame
+# downscaled to CAMERA_WIDTH × CAMERA_HEIGHT exactly as before — the paper
+# crop, ArUco and detector boxes are all in those pixels.
+CAMERA_CAPTURE_WIDTH = int(os.getenv("CAMERA_CAPTURE_WIDTH", 2560))
+CAMERA_CAPTURE_HEIGHT = int(os.getenv("CAMERA_CAPTURE_HEIGHT", 1440))
 
 # === CAMERA IMAGE QUALITY ===
 CAMERA_SHARPNESS = -1  # Sharpness (0-100, -1 for auto/default)

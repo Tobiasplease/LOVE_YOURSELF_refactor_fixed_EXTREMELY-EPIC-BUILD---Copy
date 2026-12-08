@@ -2174,10 +2174,13 @@ class Captioner(MemoryMixin):
         tighter than 320px) and save it beside the full frame. Used during
         eye contact so the model sees the face at readable resolution."""
         try:
-            x1, y1, x2, y2 = [int(v) for v in face_box]
             h, w = frame.shape[:2]
+            from config.config import CAMERA_WIDTH
+
+            k = w / float(CAMERA_WIDTH)  # the box is in pipeline pixels; the frame is the full capture (Dec 8)
+            x1, y1, x2, y2 = [int(v * k) for v in face_box]
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-            half = max(int(max(x2 - x1, y2 - y1) * 1.6), 160)
+            half = max(int(max(x2 - x1, y2 - y1) * 1.6), int(160 * k))
             xa, xb = max(0, cx - half), min(w, cx + half)
             ya, yb = max(0, cy - half), min(h, cy + half)
             crop = frame[ya:yb, xa:xb]
