@@ -1,5 +1,13 @@
 # Next Session Brief — the 27B is in the building; the voice question is live (July 28, 2026)
 
+> **SUPERSEDED. The current handover is `docs/handover-dec8.md`.** This brief
+> hands forward the 27B think-channel arc, which the Sep–Oct work overtook; its
+> "next moves" are done, dead, or no longer the question. Kept for the record —
+> the storage-gate inventory and the standing cautions are still accurate.
+> (Pointer added Dec 8 2026: a session opened on stale `main` that week and
+> spent a day diagnosing abandoned code. A stale "read this first" file is the
+> same failure with a shorter fuse.)
+
 **Branch:** `rebuild/north-star` (pushed through `23d4239`)
 **Read first, in order:**
 1. `docs/north-star.md` — the spec (unchanged, still the law).
