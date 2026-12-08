@@ -100,7 +100,10 @@ def _forward_sampler_options(payload: dict, options: dict) -> None:
 
 
 
-_CAPTION_TYPES = ("caption", "caption_reroute")
+# Dec 8: drift, wander and memory speak into the same stream and, with the
+# prefill, continued the stream log verbatim — all three of the day's exact
+# copies came from them. With thinking on they look first and reply fresh too.
+_CAPTION_TYPES = ("caption", "caption_reroute", "drift_turn", "wander_hop", "memory")
 
 
 def _apply_caption_thinking(messages: list, payload: dict, prefill: str, prompt_type: str) -> str:
