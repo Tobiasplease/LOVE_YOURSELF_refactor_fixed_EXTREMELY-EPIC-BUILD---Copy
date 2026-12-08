@@ -129,7 +129,7 @@ class LoreLedger:
         from config.config import LORE_AFFIRM_BY_MEANING, LORE_THREADS_MAX
 
         text = (text or "").strip()
-        if len(text) < 8:
+        if len(text) < 8 or refuse(text, "lore thread"):
             return ""
         if LORE_AFFIRM_BY_MEANING and _embedder is None and not _embedder_dead:
             _embed(["warm"])  # the first load reads an ONNX model from disk; not under the lock
@@ -323,7 +323,7 @@ class LoreLedger:
         from config.config import QUESTIONS_MAX
 
         text = (text or "").strip()
-        if len(text) < 8 or "?" not in text:
+        if len(text) < 8 or "?" not in text or refuse(text, "question"):
             return False
         now = time.time()
         new_words = _content_words(text)
@@ -387,10 +387,17 @@ class LoreLedger:
 
     def note_name(self, name: str) -> bool:
         """A distilled self-name. Replaces the standing one (history kept).
-        Structural gate only: short, no sentence shapes — whether it is a
-        good name is the machine's business."""
+        Structural only — whether it is a GOOD name is the machine's business —
+        plus the numeral gate (Dec 8): a bare number is never somebody, and
+        this slot is where the Oct 22 chain ended up. "Unit 7" is a name and
+        passes; "1928" is not and does not. Note the strip() runs first and
+        removes the trailing punctuation the gate's sentence patterns look for,
+        which is half of why this got through — the whole-string case in
+        utils/invented_numerals is the other half."""
         name = (name or "").strip().strip(".\"'")
         if not name or len(name) > 40 or len(name.split()) > 4 or name.lower() in ("none", "nothing"):
+            return False
+        if refuse(name, "self-name"):
             return False
         with self._lock:
             if self._data["name"] and self._data["name"].get("name", "").lower() == name.lower():

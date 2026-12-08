@@ -19,6 +19,54 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## LIVE CHANGE Dec 8 2026 — the numeral gate covers the name slot
+
+Tests: `debug/test_invented_numerals.py`. Artist, after a week's running:
+*"I note its still assigning numbers as names."*
+
+Fourth occurrence, and the first the gate already existed for. Two independent
+holes, both closed:
+
+**1. Three of four ledger write paths were ungated.** `utils/lore_ledger`
+applied `refuse` to `note_reverie` only. `note_name`, `note_lore` and
+`note_question` had no gate, and the distiller hands all three
+(`context_compression`, the `LORE_ENABLED` block ~line 968). The self-name is
+the worst of them: a numeric name becomes the standing name, read by
+`prompts.py:182`, `prompts.py:1128`, `captioner.py:3838` and the compression
+state, and rides the identity dose as `monologue.name-wrap` — "You call
+yourself 1928."
+
+**2. Even gated, a bare `1928` passed.** The sentence patterns require company
+(a verb, a possessive, a pair, a grounding box) and the bare-subject case is
+anchored on TRAILING punctuation — `(?:^|[.!?]\s+)\d{3,4}\s*[,.]`. `note_name`
+runs `.strip().strip(".\"'")` first, removing exactly the punctuation the
+pattern needs. So the gate could not have caught a name even where it was
+called. `_BARE_NUMBER` in `utils/invented_numerals` closes it: a stored string
+that is nothing but a number is never content in any of these stores. Two
+digits up, where the sentence patterns need three — a whole string cannot be a
+count in a clause.
+
+`debug/test_invented_numerals.py` section [3] asserts gate coverage against the
+module source, so a new write path added without the gate fails a test instead
+of a run. That is the actual regression here: one of four paths was gated and
+it went unnoticed for six weeks.
+
+**Known limit, asserted deliberately in [4]:** a number in OBJECT position is
+not caught ("Who is 1928 and why?"). The only pattern that would catch it is
+verb+number, which is every legitimate count in the corpus — "holds 200",
+"counted 104", "been 1928 days". Second-order anyway: a question about 1928
+requires 1928 to have been stored as somebody first.
+
+**Existing state is not cleaned by this.** The gate is write-path only ("a
+thing that was never stored needs no purging"). A numeric name already in
+`event_log/lore_ledger.json`, `machine_identity.json` or ChromaDB stays until
+purged — `debug/purge_numbered_people.py` and `debug/purge_chroma_numerals.py`,
+with machine.py stopped (never edit identity state under a live process).
+
+**Note against Nov 30:** that change made threads affirm by meaning and made
+faded threads recoverable, so a numeric thread that got in is now *harder* to
+lose than it was. The gate had to come with it, and did not.
+
 ## LIVE CHANGE Dec 1 2026 — the detector's names reach the voice
 
 Design: `docs/perception-to-voice-dec1.md`. Tests:

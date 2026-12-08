@@ -59,6 +59,19 @@ _AS_SOMEBODY = re.compile(
 )
 
 
+# A string that is NOTHING BUT a number. Dec 8: the fourth occurrence, and the
+# first the gate was already meant to cover — the self-name. "1928" reached
+# note_name and became the standing name, which rides the identity dose
+# ("You call yourself 1928"). Two reasons it got through: note_name never
+# called the gate, AND the bare-subject pattern above requires trailing
+# punctuation, which note_name strips before any check could see it. This case
+# needs no company: a stored string consisting only of a number is never
+# content in any of these stores — not a name, a thread, a question, an event,
+# a self-note or a fact. Two digits up, where the sentence patterns need three:
+# a whole string cannot be a count in a clause.
+_BARE_NUMBER = re.compile(r"^[^\w]*\d{2,}[^\w]*$")
+
+
 def reads_as_a_person(text) -> bool:
     """True if a bare number is standing in for somebody in this text.
 
@@ -66,7 +79,7 @@ def reads_as_a_person(text) -> bool:
     a caller can hand over the whole record it is about to append.
     """
     if isinstance(text, str):
-        return bool(_AS_SOMEBODY.search(text))
+        return bool(_BARE_NUMBER.match(text.strip())) or bool(_AS_SOMEBODY.search(text))
     if isinstance(text, dict):
         return any(reads_as_a_person(v) for v in text.values())
     if isinstance(text, (list, tuple)):
