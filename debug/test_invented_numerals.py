@@ -45,6 +45,17 @@ def test_detection():
         check(f"the known incident forms still caught: {t!r}", c(t))
     for t in ("Penelope", "The Cartographer", "Unit 7", "100 years of dust", "twenty-five days", "the shelf holds 200, maybe 300 books"):
         check(f"survives: {t!r}", not c(t))
+    for t in (
+        "124 stepped into close proximity to me",
+        "135 raised a wooden board to block his face",
+        "124 re-emerged from behind the black curtain",
+        "124’s hands rested on his lap",
+        "I watched the room as 124 hunched over his laptop",
+        "1928 grey shirt. Headphones on.",
+    ):
+        check(f"the Dec 1 outbreak forms caught: {t!r}", c(t))
+    for t in ("965 points to go", "It has been 100 hours. 200 more to go.", "while 300 marks covered the sheet", "It is 2026 and the light is low"):
+        check(f"counts survive: {t!r}", not c(t))
 
 
 def test_every_ledger_write_path():
@@ -83,6 +94,15 @@ def test_coverage_is_complete():
     for fn in ("note_name", "note_lore", "note_question", "note_reverie"):
         m = re.search(rf"\n    def {fn}\(.*?(?=\n    def |\n\nclass |\Z)", src, re.S)
         check(f"{fn} calls the gate", bool(m) and "refuse(" in m.group(0))
+
+    # Dec 8: the same regression one store over — the journal, read back at
+    # every boot, was ungated while events and self-notes were not.
+    from captioner import context_compression
+
+    cc = inspect.getsource(context_compression)
+    for fn, tag in (("_write_journal_entry", '"journal"'), ("distill_reflection", '"want"'), ("distill_reflection", '"belief"')):
+        m = re.search(rf"\n    def {fn}\(.*?(?=\n    def |\Z)", cc, re.S)
+        check(f"{fn} gates {tag}", bool(m) and f"refuse(" in m.group(0) and tag in m.group(0))
 
 
 def test_known_limit():

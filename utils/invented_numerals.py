@@ -58,6 +58,23 @@ _AS_SOMEBODY = re.compile(
     re.I,
 )
 
+# Dec 8: the Dec 1 outbreak ("124 stepped", "135 raised a board", "124’s
+# hands") walked past the verb list above and the straight-apostrophe
+# possessive. A number OPENING a clause is in subject position whatever verb
+# follows, unless the next word makes it a count. Measured: 254 → 275 of 289
+# contaminated stored strings; on 865 number-bearing captions from before the
+# outbreak it newly refuses only the Oct 22 "1928 grey shirt" chain. Object
+# position ("watching 124") remains the documented limit.
+_COUNT_NOUN = (
+    r"(?:years?|days?|hours?|minutes?|seconds?|times?|met(?:er|re)s?|feet|foot|miles?|pages?|words?|lines?|marks?|points?"
+    r"|books?|degrees?|percent|pixels?|frames?|tokens?|captions?|steps?|more|or|of|to|and)\b"
+)
+_AS_SUBJECT = re.compile(
+    r"\b\d{3,4}[’‘`´]s\b"
+    r"|(?:^|[.!?;:]\s+|\b(?:while|as|when|but|then|until|where)\s+)\d{3,4}\s+(?!" + _COUNT_NOUN + r")[a-z]"
+    r"|\b\d{3,4}\s+(?!" + _COUNT_NOUN + r")[\w-]+(?:ed|ing)\b"
+)
+
 
 # A string that is NOTHING BUT a number. Dec 8: the fourth occurrence, and the
 # first the gate was already meant to cover — the self-name. "1928" reached
@@ -79,7 +96,7 @@ def reads_as_a_person(text) -> bool:
     a caller can hand over the whole record it is about to append.
     """
     if isinstance(text, str):
-        return bool(_BARE_NUMBER.match(text.strip())) or bool(_AS_SOMEBODY.search(text))
+        return bool(_BARE_NUMBER.match(text.strip())) or bool(_AS_SOMEBODY.search(text)) or bool(_AS_SUBJECT.search(text))
     if isinstance(text, dict):
         return any(reads_as_a_person(v) for v in text.values())
     if isinstance(text, (list, tuple)):

@@ -10,6 +10,15 @@ Covers ALL persistent memory (June 2026 audit; re-audited Aug 1 2026):
   - activation_snapshot.json visualizer state  (MISSED until Aug 1)
   - system_state.json, lifetime_state.json, last_session.txt, last_caption.txt
   - live_captions.txt       running caption mirror
+  - lore_ledger.json, want_ledger.json, mind_thread.json, entity_ledger.json,
+    effigy_memory.json, presence_arrivals.json, drawing_drive.json
+                            (all MISSED until Dec 8 — the lore ledger alone held
+                            619 threads and the self-name, and would have seeded
+                            the "blank" machine through the identity dose)
+
+Kept on purpose: vocab_promotion.json and spatial_registry.json (the room's
+object vocabulary and positions — perception, not story) and every calibration
+file (body_schema, arm_*, gaze/motor directions, camera_settings).
 
 The three MISSED stores all postdate the June audit. Leaving the durable
 ledger behind was the consequential one — it survives a "complete" reset and
@@ -27,6 +36,7 @@ Usage:
 
 import os
 import shutil
+import subprocess
 import sys
 import time
 
@@ -51,6 +61,13 @@ def force_memory_reset(backup: bool = False):
         "last_session.txt",
         "last_caption.txt",
         "live_captions.txt",
+        "lore_ledger.json",
+        "want_ledger.json",
+        "mind_thread.json",
+        "entity_ledger.json",
+        "effigy_memory.json",
+        "presence_arrivals.json",
+        "drawing_drive.json",
     ]
     dirs = [
         "chromadb",
@@ -108,6 +125,12 @@ def force_memory_reset(backup: bool = False):
 
 
 if __name__ == "__main__":
+    # Dec 8: this ran once under a live machine. Refuse, like clear_sticky_slots.
+    _probe = subprocess.run(["pgrep", "-f", "python machine.py"], capture_output=True, text=True)
+    _alive = [p for p in _probe.stdout.split() if p.strip() and int(p) != os.getpid()]
+    if _alive:
+        print(f"REFUSING: machine.py is running (pid {', '.join(_alive)}) — its shutdown save would undo the reset.")
+        sys.exit(1)
     backup = "--backup" in sys.argv
     if "--yes" not in sys.argv:
         verb = "moves aside" if backup else "PERMANENTLY wipes"
