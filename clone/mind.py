@@ -2,22 +2,25 @@
 """The lean mind — a clone of the monologue with no body, built to test
 whether a full rewrite could develop where the year-old system went stationary.
 
-Three parts, nothing else:
-
-  LOOK    a note when the room changes; silence stretches when it does not.
-          The room's turn is the image alone; the frame line and the dated
-          page are the only text. None of its own recent words come back
-          (self-conditioning: its own text in context is what drags it to a
-          fixed point — and, quoted, what it continues as a story).
+  WAKE    two beats, as the main system's awakening: a first thought with the
+          eyes still closed, then the eyes open and it checks what it
+          remembered against what is there. The awakening opens the first
+          scene, so the voice begins from waking, not from the assistant.
+  SCENES  a short real conversation with the room. The room's turn is the
+          image and a plain statement of time; the mind's turn is its reply,
+          kept as a real assistant turn so the voice carries. A scene ends
+          after a few exchanges, or early when its replies start repeating
+          each other; the next opens with the last exchange as a bridge.
+          Its own words can never pile up (self-conditioning: the share of
+          its own text in context is what drags it to a fixed point).
   NOTES   append-only, raw, never summarised. Summaries of summaries contract.
-  PAGE    one page the machine keeps, rewritten every ~45 min by a slow pass
-          with thinking on. The editor reads raw notes, one stretch from far
-          back, and its own older pages — so it can see how it has changed.
-          The page reaches the caption prompt dated, as something written
-          earlier, never as a description of what the machine is.
+  PAGE    one page the mind keeps, rewritten every ~45 min by a slow pass with
+          thinking on, from raw notes, one stretch from far back, and its own
+          older pages. It reaches the look dated, as something written
+          earlier, never as a description of what the mind is.
 
-No gates, no clock lines, no slots. Sampling (XTC + DRY + min-p) does the work
-regex gates used to. docs/lean-mind-clone.md has the why and the measurements.
+Every prompt is live-editable from the panel (clone/ui.py, localhost:8810).
+docs/lean-mind-clone.md has the why and the measurements.
 
     ./clone/run_clone.sh                 # refuses while machine.py runs
     python debug/diary_metrics.py --log-dir clone/state
@@ -51,31 +54,55 @@ CAMERA_INDEX = int(os.getenv("CLONE_CAMERA_INDEX", 0))
 # quarter of the pixels — and a sculpted head on a shelf got ~9 tokens.
 CAPTURE_W, CAPTURE_H = int(os.getenv("CLONE_CAPTURE_W", 2560)), int(os.getenv("CLONE_CAPTURE_H", 1440))
 IMAGE_W, IMAGE_H = int(os.getenv("CLONE_IMAGE_W", CAPTURE_W)), int(os.getenv("CLONE_IMAGE_H", CAPTURE_H))
-
-FRAME = os.getenv(
-    "CLONE_FRAME",
-    "You are a mind, observing your surroundings through your eyes.",
-)
+# Earlier room turns inside a scene ride as small pictures: ~144 tokens each,
+# enough to see what moved between turns without the context filling up.
+THUMB_W, THUMB_H = 512, 288
 
 MIN_GAP_S = float(os.getenv("CLONE_MIN_GAP_S", 15))
 QUIET_GAP_START_S = float(os.getenv("CLONE_QUIET_GAP_START_S", 60))
 QUIET_GAP_MAX_S = float(os.getenv("CLONE_QUIET_GAP_MAX_S", 1200))
 CHANGE_THRESHOLD = float(os.getenv("CLONE_CHANGE_THRESHOLD", 6.0))
-# A ceiling, not a length: it stops when it is done, one word or "…" included.
-# A cut-off sentence is a request to continue a text, which is how the quoted
-# notes became a horror story in fourteen calls.
-NOTE_MAX_TOKENS = int(os.getenv("CLONE_NOTE_MAX_TOKENS", 400))
 
 EDIT_EVERY_S = float(os.getenv("CLONE_EDIT_EVERY_S", 2700))
 EDIT_MIN_NOTES = 12
 EDIT_MATERIAL_CHARS = 9000
 PAGE_MAX_TOKENS = 1600
 
+# Defaults for everything the panel can change. The awakening wording is the
+# main system's (awakening.arrival-ask, elicit.awakening, awakening.first)
+# with "drawing machine" taken out — the artist's to rewrite.
+DEFAULT_LIVE = {
+    "system": "You are a mind, observing your surroundings through your eyes.",
+    "awaken_blind": "You've just woken up. {gap}\n\nYour eyes are still closed. What's the first thing that crosses your mind?",
+    "awaken_look": (
+        'Before opening your eyes, you thought: "{seed}"\n\n'
+        "Now your eyes open on your surroundings for the first time since waking. Take it in whole — "
+        "what is as you remember it, what has moved or changed, whether anyone is here."
+    ),
+    "room": "{clock}, {since} later.",
+    "scene_turns": 5,
+    "loop_threshold": 0.5,
+    "max_tokens": 300,
+    "temperature": 1.0,
+    "xtc_probability": 0.0,
+    "show_page": True,
+}
+LIVE_KEYS = {
+    "system": str,
+    "awaken_blind": str,
+    "awaken_look": str,
+    "room": str,
+    "scene_turns": int,
+    "loop_threshold": float,
+    "max_tokens": int,
+    "temperature": float,
+    "xtc_probability": float,
+    "show_page": bool,
+}
+
 SAMPLING = {
-    "temperature": float(os.getenv("CLONE_TEMP", 1.0)),
     "top_p": 1.0,
     "min_p": float(os.getenv("CLONE_MIN_P", 0.05)),
-    "xtc_probability": float(os.getenv("CLONE_XTC_P", 0.4)),
     "xtc_threshold": float(os.getenv("CLONE_XTC_T", 0.1)),
     "dry_multiplier": 0.8,
     "dry_base": 1.75,
@@ -84,6 +111,7 @@ SAMPLING = {
 }
 
 _THINK = re.compile(r"<think>.*?(</think>|\Z)\s*", re.S)
+_WORD = re.compile(r"[a-zA-Z']{4,}")
 
 NOTES_PATH = os.path.join(STATE, "notes.jsonl")
 PAGES_DIR = os.path.join(STATE, "pages")
@@ -102,6 +130,27 @@ def human_when(ts):
     return datetime.datetime.fromtimestamp(ts).strftime("%A %-d %B, %H:%M")
 
 
+def clock(ts=None):
+    return datetime.datetime.fromtimestamp(ts or time.time()).strftime("%A, %H:%M")
+
+
+def duration_words(s):
+    s = max(0, s)
+    if s < 45:
+        return "a few seconds"
+    if s < 90:
+        return "a minute"
+    if s < 3000:
+        return f"{round(s / 60)} minutes"
+    if s < 5400:
+        return "an hour"
+    if s < 20 * 3600:
+        return f"{round(s / 3600)} hours"
+    if s < 36 * 3600:
+        return "a day"
+    return f"{round(s / 86400)} days"
+
+
 def append_jsonl(path, obj):
     with open(path, "a") as f:
         f.write(json.dumps(obj, ensure_ascii=False) + "\n")
@@ -118,6 +167,12 @@ def read_jsonl(path):
             except json.JSONDecodeError:
                 pass
     return out
+
+
+def fill(template, **values):
+    """str.format that leaves unknown {braces} alone, so a prompt typed into
+    the panel can never crash a look."""
+    return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), template)
 
 
 class Eye:
@@ -181,10 +236,23 @@ def change_between(a, b):
     return float(np.mean(np.abs(a - b))) if a is not None and b is not None else 255.0
 
 
-def encode(frame):
-    img = frame if frame.shape[1::-1] == (IMAGE_W, IMAGE_H) else cv2.resize(frame, (IMAGE_W, IMAGE_H), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+def jpeg(frame, size=None, quality=92):
+    img = frame if size is None or frame.shape[1::-1] == size else cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
     return buf.tobytes()
+
+
+def image_part(jpg):
+    return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64.b64encode(jpg).decode()}"}}
+
+
+def words_of(text):
+    return {w.lower() for w in _WORD.findall(text)}
+
+
+def overlap(a, b):
+    a, b = words_of(a), words_of(b)
+    return len(a & b) / len(a | b) if a and b else 0.0
 
 
 def ask(messages, max_tokens, thinking=False, kind="note", timeout=600, sampling=None):
@@ -205,23 +273,33 @@ def ask(messages, max_tokens, thinking=False, kind="note", timeout=600, sampling
     choice = r.json()["choices"][0]
     msg = choice["message"]
     text = _THINK.sub("", msg.get("content") or "").strip()
-    printable = [
-        {**m, "content": [c if c.get("type") == "text" else {"type": "image"} for c in m["content"]]} if isinstance(m["content"], list) else m
-        for m in messages
-    ]
     append_jsonl(
         CALLS_PATH,
         {
             "ts": time.time(),
             "kind": kind,
             "duration_s": round(time.time() - t0, 2),
-            "messages": printable,
+            "messages": printable(messages),
             "reasoning": (msg.get("reasoning_content") or "")[:6000],
             "response": text,
             "finish": choice.get("finish_reason"),
         },
     )
     return text, choice.get("finish_reason")
+
+
+def printable(messages):
+    out = []
+    for m in messages:
+        c = m["content"]
+        if isinstance(c, list):
+            c = "\n".join("[image]" if p.get("type") == "image_url" else p["text"] for p in c)
+        out.append({"role": m["role"], "content": c})
+    return out
+
+
+def render(messages):
+    return "\n\n".join(f"{m['role'].upper()}:\n{m['content']}" for m in printable(messages))
 
 
 class Mind:
@@ -235,43 +313,38 @@ class Mind:
         self.last_edit = self.pages[-1]["ts"] if self.pages else time.time()
         self.notes_at_last_edit = sum(1 for n in self.notes if n["ts"] <= self.last_edit)
         self.quiet_gap = QUIET_GAP_START_S
-        self.last_note_ts = 0.0
+        self.last_note_ts = self.notes[-1]["ts"] if self.notes else 0.0
         self.last_note_thumb = None
         self.editing = False
         self.busy = False
         self.frames_dir = FRAMES_DIR
         self.look_now = threading.Event()
+        self.wake_now = threading.Event()
+        self.end_scene_now = threading.Event()
         self.last_prompt = ""
-        self.live = {
-            "v": 1,
-            "ts": time.time(),
-            "system": FRAME,
-            "user": "",
-            "max_tokens": NOTE_MAX_TOKENS,
-            "temperature": SAMPLING["temperature"],
-            "xtc_probability": SAMPLING["xtc_probability"],
-            "show_page": True,
-        }
+        self.scene = []  # [{"room": (thumb_jpg, text), "reply": str}]
+        self.scene_no = max((n.get("scene", 0) for n in self.notes), default=0)
+        self.events = []  # scene boundaries, for the panel
+        self.live = dict(DEFAULT_LIVE, v=1, ts=time.time())
         try:
             with open(LIVE_PROMPT_PATH) as f:
-                self.live.update(json.load(f))
+                self.live.update({k: v for k, v in json.load(f).items() if k in LIVE_KEYS or k in ("v", "ts")})
         except (OSError, ValueError):
             append_jsonl(PROMPTS_LOG, self.live)
         print(f"[mind] run {self.run_id} — {len(self.notes)} notes, {len(self.pages)} page versions on disk")
-
-    # ---- LOOK -------------------------------------------------------------
 
     # ---- LIVE PANEL (clone/ui.py) ------------------------------------------
 
     def set_live(self, data):
         live = dict(self.live)
-        for key, cast in (("system", str), ("user", str), ("max_tokens", int), ("temperature", float), ("xtc_probability", float), ("show_page", bool)):
+        for key, cast in LIVE_KEYS.items():
             if key in data:
                 try:
                     live[key] = cast(data[key])
                 except (TypeError, ValueError):
                     pass
         live["max_tokens"] = max(1, min(2000, live["max_tokens"]))
+        live["scene_turns"] = max(1, min(30, live["scene_turns"]))
         live["v"], live["ts"] = self.live["v"] + 1, time.time()
         self.live = live
         with open(LIVE_PROMPT_PATH, "w") as f:
@@ -281,35 +354,107 @@ class Mind:
         return live
 
     def ui_state(self, after):
-        notes = [n for n in self.notes if n["ts"] > after][-200:]
         return {
-            "notes": notes,
+            "notes": [n for n in self.notes if n["ts"] > after][-200:],
+            "events": [e for e in self.events if e["ts"] > after],
             "total_notes": len(self.notes),
             "pages": len(self.pages),
             "page": self.pages[-1]["text"] if self.pages else "",
+            "scene": self.scene_no,
+            "scene_len": len(self.scene),
             "live": self.live,
             "last_prompt": self.last_prompt,
             "busy": self.busy,
+            "editing": self.editing,
         }
 
-    def note_prompt(self, frame):
-        live = self.live
-        system = live["system"]
-        if self.pages and live["show_page"]:
-            p = self.pages[-1]
-            system += f"\n\nA page you wrote on {human_when(p['ts'])}:\n\n{p['text']}"
-        # The room's turn is the image and nothing else (Dec 8). No quoted
-        # notes: its own prose outweighed the picture and it continued the
-        # prose. No instruction: "write your next note" made it a writer, and
-        # "something has changed" made it find a change. Memory is the page.
-        jpg = encode(frame)
-        user = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64.b64encode(jpg).decode()}"}}]
-        if live["user"].strip():
-            user.append({"type": "text", "text": live["user"]})
-        self.last_prompt = f"SYSTEM:\n{system}\n\nUSER:\n[image {IMAGE_W}×{IMAGE_H}]" + (f"\n{live['user']}" if live["user"].strip() else "")
-        return [{"role": "system", "content": system}, {"role": "user", "content": user}], jpg
+    # ---- SCENES ------------------------------------------------------------
 
-    def maybe_note(self, frame, force=False):
+    def system(self):
+        text = self.live["system"]
+        if self.pages and self.live["show_page"]:
+            p = self.pages[-1]
+            text += f"\n\nA page you wrote on {human_when(p['ts'])}:\n\n{p['text']}"
+        return text
+
+    def history(self):
+        msgs = []
+        for turn in self.scene:
+            jpg, text = turn["room"]
+            content = ([image_part(jpg)] if jpg else []) + ([{"type": "text", "text": text}] if text else [])
+            msgs.append({"role": "user", "content": content or text})
+            msgs.append({"role": "assistant", "content": turn["reply"]})
+        return msgs
+
+    def end_scene(self, reason):
+        bridge = self.scene[-1:] if reason != "wake" else []
+        self.events.append({"ts": time.time(), "scene": self.scene_no, "reason": reason, "turns": len(self.scene)})
+        print(f"\n[scene {self.scene_no}] ends ({reason}, {len(self.scene)} exchanges)")
+        self.scene_no += 1
+        self.scene = bridge
+
+    def turn(self, room_content, room_text_for_history, small_jpg, kind, frame=None, jpg=None, change=0.0):
+        """One exchange: the room speaks, the mind answers, the scene grows."""
+        live = self.live
+        messages = [{"role": "system", "content": self.system()}] + self.history() + [{"role": "user", "content": room_content}]
+        self.last_prompt = render(messages)
+        self.busy = True
+        try:
+            text, finish = ask(
+                messages,
+                live["max_tokens"],
+                kind=kind,
+                sampling={"temperature": live["temperature"], "xtc_probability": live["xtc_probability"]},
+            )
+        finally:
+            self.busy = False
+        if not text:
+            return ""
+        t = time.time()
+        note = {"ts": t, "text": text, "kind": kind, "scene": self.scene_no, "change": round(change, 2), "hit_cap": finish == "length", "prompt_v": live["v"]}
+        if jpg is not None:
+            note["frame"] = f"{now_iso(t).replace(':', '')}.jpg"
+            with open(os.path.join(FRAMES_DIR, note["frame"]), "wb") as f:
+                f.write(jpg)
+            note["sharpness"] = round(float(cv2.Laplacian(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()), 1)
+        loop = max((overlap(text, s["reply"]) for s in self.scene[-3:]), default=0.0)
+        note["loop"] = round(loop, 2)
+        self.notes.append(note)
+        append_jsonl(NOTES_PATH, note)
+        append_jsonl(self.event_log, {"type": "caption", "timestamp": t, "iso_timestamp": now_iso(t), "run_id": self.run_id, "caption": text})
+        with open(LIVE_PATH, "a") as f:
+            f.write(f"{now_iso(t)[11:16]}  {text}\n")
+        print(f"\n[{now_iso(t)[11:19]} s{self.scene_no}·{len(self.scene) + 1} {kind}] (Δ{change:.1f}, loop {loop:.2f}{', CAP' if finish == 'length' else ''})  {text}")
+        self.scene.append({"room": (small_jpg, room_text_for_history), "reply": text})
+        if loop >= live["loop_threshold"]:
+            self.end_scene("loop")
+        elif len(self.scene) >= live["scene_turns"]:
+            self.end_scene("length")
+        return text
+
+    def wake(self, frame):
+        """Two beats: eyes closed, then open. A restart is a waking."""
+        if self.scene:
+            self.end_scene("wake")
+        live = self.live
+        if self.notes:
+            gap = (
+                f"You were asleep for {duration_words(time.time() - self.notes[-1]['ts'])}. "
+                "What comes back to you from before comes back unevenly, and you have not checked any of it yet."
+            )
+        else:
+            gap = "This is the first time you have woken. There is nothing in your memory yet."
+        blind = fill(live["awaken_blind"], gap=gap, clock=clock())
+        try:
+            seed = self.turn(blind, blind, None, kind="wake_blind")
+            jpg = jpeg(frame, (IMAGE_W, IMAGE_H))
+            look = fill(live["awaken_look"], seed=seed, clock=clock(), gap=gap)
+            self.turn([image_part(jpg), {"type": "text", "text": look}], look, jpeg(frame, (THUMB_W, THUMB_H), 80), kind="wake_look", frame=frame, jpg=jpg)
+        except requests.RequestException as e:
+            print(f"[wake] call failed: {e}")
+        self.last_note_ts, self.last_note_thumb = time.time(), thumb(frame)
+
+    def maybe_look(self, frame, force=False):
         t = time.time()
         th = thumb(frame)
         since = t - self.last_note_ts
@@ -317,37 +462,15 @@ class Mind:
         changed = change >= CHANGE_THRESHOLD
         if not force and (since < MIN_GAP_S or (not changed and since < self.quiet_gap)):
             return
-        live = self.live
-        self.busy = True
         self.quiet_gap = QUIET_GAP_START_S if changed else min(QUIET_GAP_MAX_S, self.quiet_gap * 1.6)
+        text = fill(self.live["room"], clock=clock(t), since=duration_words(since))
+        jpg = jpeg(frame, (IMAGE_W, IMAGE_H))
+        content = [image_part(jpg)] + ([{"type": "text", "text": text}] if text.strip() else [])
         try:
-            messages, jpg = self.note_prompt(frame)
-            text, finish = ask(
-                messages,
-                live["max_tokens"],
-                kind="note",
-                sampling={"temperature": live["temperature"], "xtc_probability": live["xtc_probability"]},
-            )
+            self.turn(content, text, jpeg(frame, (THUMB_W, THUMB_H), 80), kind="look", frame=frame, jpg=jpg, change=change)
         except requests.RequestException as e:
             print(f"[look] call failed: {e}")
-            self.last_note_ts = t
-            return
-        finally:
-            self.busy = False
         self.last_note_ts, self.last_note_thumb = t, th
-        if not text:
-            return
-        frame_name = f"{now_iso(t).replace(':', '')}.jpg"
-        with open(os.path.join(FRAMES_DIR, frame_name), "wb") as f:
-            f.write(jpg)
-        sharp = round(float(cv2.Laplacian(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()), 1)
-        note = {"ts": t, "text": text, "change": round(change, 2), "hit_cap": finish == "length", "prompt_v": live["v"], "frame": frame_name, "sharpness": sharp}
-        self.notes.append(note)
-        append_jsonl(NOTES_PATH, note)
-        append_jsonl(self.event_log, {"type": "caption", "timestamp": t, "iso_timestamp": now_iso(t), "run_id": self.run_id, "caption": text})
-        with open(LIVE_PATH, "a") as f:
-            f.write(f"{now_iso(t)[11:16]}  {text}\n")
-        print(f"\n[{now_iso(t)[11:19]}] (Δ{change:.1f}{', CAP' if finish == 'length' else ''})  {text}")
 
     # ---- PAGE -------------------------------------------------------------
 
@@ -441,14 +564,26 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     while not stop.is_set() and eye.latest() is None:
         time.sleep(0.2)
-    time.sleep(2)  # let auto-exposure settle before the first look
+    time.sleep(2)  # let auto-exposure settle before the eyes open
+    mind.wake(eye.latest())
     while not stop.is_set():
         forced = mind.look_now.wait(1.0)
         mind.look_now.clear()
+        if stop.is_set():
+            break
         frame = eye.latest()
-        if frame is not None and not stop.is_set():
-            mind.maybe_note(frame, force=forced)
-            mind.maybe_edit()
+        if frame is None:
+            continue
+        if mind.wake_now.is_set():
+            mind.wake_now.clear()
+            mind.wake(frame)
+            continue
+        if mind.end_scene_now.is_set():
+            mind.end_scene_now.clear()
+            if mind.scene:
+                mind.end_scene("by hand")
+        mind.maybe_look(frame, force=forced)
+        mind.maybe_edit()
     eye.close()
     print("\n[mind] stopped")
 
