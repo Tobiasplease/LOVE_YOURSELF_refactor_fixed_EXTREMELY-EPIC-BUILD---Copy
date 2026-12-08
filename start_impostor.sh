@@ -16,14 +16,28 @@ SESSION_NAME="impostor-system"
 REPO="$(cd "$(dirname "$0")" && pwd)"
 STOP_FILE="$REPO/STOP"
 
+# The voice as of Dec 8 2026 (the artist's pick to auto-start). Each is a
+# switch in config/config.py; the measurements are in the commits and
+# debug/voice_scan.py reads any run against them.
+#   CAPTION_NUM_PREDICT=110        reply ceiling (was 38)
+#   CAPTION_THINKING=true          a short look before speaking (caption, drift, wander, memory)
+#   CAPTION_THINKING_BUDGET=200    hard cap on that look, ~6-7 s
+#   VIDEO_CLIP_CRF=16, _PRESET     the clip keeps its detail (was ultrafast / CRF 23)
+#   QUIET_SUBTRACTION=true         quiet turns stop restating the eyes, the paper, the furniture
+#   DECIDE_EVERY_N=8               the LOOK/EXPECT ask in quiet (was 3)
+#   STREAM_WINDOW=8                own recent thoughts in view (was 24)
+#   PHANTOM_PRESENCE_GATE=false    stopped discarding true sightings of the artist at the desk
+VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING_BUDGET=200 VIDEO_CLIP_CRF=16 VIDEO_CLIP_PRESET=veryfast QUIET_SUBTRACTION=true DECIDE_EVERY_N=8 STREAM_WINDOW=8 PHANTOM_PRESENCE_GATE=false"
+
 rm -f "$STOP_FILE"
 tmux kill-session -t "$SESSION_NAME" 2>/dev/null
 
 tmux new-session -d -s "$SESSION_NAME" -n Machine
 tmux send-keys -t "$SESSION_NAME:0" "cd $REPO" C-m
+tmux send-keys -t "$SESSION_NAME:0" "$VOICE_ENV" C-m
 tmux send-keys -t "$SESSION_NAME:0" \
-  'while [ ! -f STOP ]; do echo "=== starting machine (3.8 stack, code default) ==="; ./run_38.sh; echo "=== machine exited — restarting in 5s (./stop_machine.sh to end) ==="; sleep 5; done; echo "=== STOP present — supervisor loop ended ==="' C-m
+  'while [ ! -f STOP ]; do echo "=== starting machine (3.8 stack, Dec 8 voice) ==="; ./run_38.sh; echo "=== machine exited — restarting in 5s (./stop_machine.sh to end) ==="; sleep 5; done; echo "=== STOP present — supervisor loop ended ==="' C-m
 
-echo "[start] session '$SESSION_NAME' running the 3.8 stack"
+echo "[start] session '$SESSION_NAME' running the 3.8 stack (Dec 8 voice)"
 echo "[start] attach:  tmux attach -t $SESSION_NAME"
 echo "[start] stop:    $REPO/stop_machine.sh"
