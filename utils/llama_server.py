@@ -142,7 +142,7 @@ def _apply_caption_thinking(messages: list, payload: dict, prefill: str, prompt_
     return ""
 
 
-def _log_thinking(payload: dict, reasoning: str, response: str) -> None:
+def _log_thinking(payload: dict, reasoning: str, response: str, data: Optional[dict] = None) -> None:
     """The look nobody reads, kept where the artist can (event_log/caption_thinking.jsonl)."""
     if not payload.get("_caption_thinking"):
         return
@@ -150,7 +150,11 @@ def _log_thinking(payload: dict, reasoning: str, response: str) -> None:
         import os as _os
 
         with open(_os.path.join(MOOD_SNAPSHOT_FOLDER, "caption_thinking.jsonl"), "a") as fh:
-            fh.write(json.dumps({"ts": time.time(), "reasoning": reasoning, "response": response}, ensure_ascii=False) + "\n")
+            row = {"ts": time.time(), "reasoning": reasoning, "response": response, "max_tokens": payload.get("max_tokens")}
+            if data:
+                row["finish"] = (data.get("choices") or [{}])[0].get("finish_reason")
+                row["usage"] = data.get("usage")
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:
         pass
 
@@ -1002,7 +1006,7 @@ def query_llama_server(
 
         response_text = _clean_continuation(response_text, prefill)
 
-        _log_thinking(payload, reasoning_text, response_text)
+        _log_thinking(payload, reasoning_text, response_text, locals().get("data"))
 
         _dump_frame(messages, prompt_type, response_text, log_dir)
         log_llm_call(
@@ -1181,7 +1185,7 @@ def _query_native_video(
     data = response.json()
     response_text = _clean_continuation(data.get("choices", [{}])[0].get("message", {}).get("content", ""), prefill)
     reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
-    _log_thinking(payload, reasoning_text, response_text)
+    _log_thinking(payload, reasoning_text, response_text, data)
     _usage = data.get("usage", {}) or {}
     print(
         f"[VIDEO native] {len(frames)} frames → {len(clip) // 1024} KB clip, prompt {_usage.get('prompt_tokens', '?')} tok"
