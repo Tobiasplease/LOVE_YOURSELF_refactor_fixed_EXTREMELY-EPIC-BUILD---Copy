@@ -1677,6 +1677,13 @@ GPU_WATCH_REALERT_S = float(os.getenv("GPU_WATCH_REALERT_S", 600))
 # once the view settles, whether the expectation held (pose referee).
 DECIDE_ENABLED = os.getenv("DECIDE_ENABLED", "true").lower() == "true"
 DECIDE_EVERY_N = int(os.getenv("DECIDE_EVERY_N", 3))  # quiet captions between asks
+# Dec 8 (north-star P6): in a quiet stretch the caption turn stops restating
+# the eyes (direction / view-as-was), the paper state (only on change, then
+# every QUIET_PAPER_EVERY_N) and the place inventory. Live moments keep all of
+# it. Watch for the Oct 19 angle chant: an empty slot was once refilled with
+# invented angles. captioner/prompts._quiet_subtraction.
+QUIET_SUBTRACTION = os.getenv("QUIET_SUBTRACTION", "false").lower() in ("true", "1", "yes")
+QUIET_PAPER_EVERY_N = int(os.getenv("QUIET_PAPER_EVERY_N", 8))
 DECIDE_EXTRA_TOKENS = int(os.getenv("DECIDE_EXTRA_TOKENS", 30))  # room for the two lines
 DECIDE_SETTLE_S = float(os.getenv("DECIDE_SETTLE_S", 2.5))  # after the glance starts, before the check
 CHOSEN_GLANCE_DWELL_MULT = float(os.getenv("CHOSEN_GLANCE_DWELL_MULT", 1.4))

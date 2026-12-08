@@ -888,6 +888,13 @@ def get_unchanged_line(agent) -> str:
         return ""
 
 
+def _quiet_subtraction(agent) -> bool:
+    """QUIET_SUBTRACTION (Dec 8, north-star P6): when nothing is happening, the
+    turn stops restating the eyes, the paper and the furniture, so what else is
+    on the page has room. Live moments get all of it back."""
+    return bool(getattr(config, "QUIET_SUBTRACTION", False)) and not bool(getattr(agent, "_salience_hot", False))
+
+
 def _head_line_from(agent, pan: float, tilt: float, direction: str, verdict, now: float) -> str:
     """Pure core of get_head_line (testable without the gaze hardware).
 
@@ -910,6 +917,13 @@ def _head_line_from(agent, pan: float, tilt: float, direction: str, verdict, now
             _note("look")
     held_s = now - hold["since"]
     direction = (direction or "ahead").replace("looking ", "").replace("straight ", "")
+    # QUIET SUBTRACTION (Dec 8): in a quiet stretch the eyes are not news. Only
+    # a view that changed, or one never seen, is said; "you're looking right"
+    # and "as it was when you last looked" rode every caption and the voice
+    # narrated its own gaze ("Right side it is then." "Up. Right up.").
+    if _quiet_subtraction(agent):
+        frag = {"changed": "caption.view-changed", "baselined": "caption.view-new", "new": "caption.view-new"}.get(verdict)
+        return P(frag).format(direction=direction) if frag and held_s <= HEAD_TURN_VERDICT_S else ""
     if held_s >= HEAD_STANDING_AFTER_S and bool(getattr(config, "CAPTION_DURATION_LINES", False)):
         return P("caption.looking-for").format(direction=direction, duration=felt_duration(held_s))
     if held_s > HEAD_TURN_VERDICT_S or now - float(getattr(agent, "_expect_checked_at", 0.0) or 0.0) < 5.0:
@@ -3051,7 +3065,7 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
     # ("scattered dust, pale floorboards" → "the dust on the floorboards
     # settles", the unearned-ephemera awakening). A standing list the model
     # has just seen is memory; recited every call it becomes the scene.
-    if not detox and not live:
+    if not detox and not live and not _quiet_subtraction(agent):
         try:
             from captioner.context_compression import context_compressor
 
@@ -3104,10 +3118,16 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
             from config.config import PAPER_STATE_TTL_S
 
             if _sm.last_paper_check_ts and (time.time() - _sm.last_paper_check_ts) < PAPER_STATE_TTL_S:
-                if _sm.paper_state == "no_paper":
-                    prompt_parts.append(P("caption.no-paper"))
-                elif _sm.paper_state == "drawn_paper":
-                    prompt_parts.append(P("caption.paper-drawn"))
+                _frag = {"no_paper": "caption.no-paper", "drawn_paper": "caption.paper-drawn"}.get(_sm.paper_state)
+                if _frag:
+                    # Quiet subtraction: said when it changes, then every
+                    # QUIET_PAPER_EVERY_N quiet captions — not every call
+                    # (Dec 8: four of fourteen captions opened "No paper…").
+                    _n = getattr(agent, "_paper_said_n", 0)
+                    if not _quiet_subtraction(agent) or _frag != getattr(agent, "_paper_said_last", None) or _n % int(getattr(config, "QUIET_PAPER_EVERY_N", 8)) == 0:
+                        prompt_parts.append(P(_frag))
+                        agent._paper_said_last = _frag
+                    agent._paper_said_n = _n + 1
     except Exception:
         pass
 
