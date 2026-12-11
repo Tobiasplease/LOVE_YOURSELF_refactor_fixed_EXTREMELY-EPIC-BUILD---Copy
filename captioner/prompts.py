@@ -1437,7 +1437,7 @@ def build_reflection_loop_prompt(question: str, data: dict) -> str:
         # come" invites an honest reading of the record either way.
         parts.append(
             question + " Read your record above with that in mind. What actually happened in this stretch, and what did you keep "
-            "circling? Where did you assume something the record doesn't show? What did you ask, and did any answer ever "
+            "circling? What did you ask, and did any answer ever "
             "come? Then write plainly where you stand now — the next page of the story you're in, not a re-telling of the last one."
         )
     else:

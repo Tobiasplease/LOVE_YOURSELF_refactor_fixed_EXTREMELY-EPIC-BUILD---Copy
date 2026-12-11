@@ -852,7 +852,10 @@ class ContextCompressionEngine:
                     held_line = P("distill.held-line").format(held=_held)
             except Exception:
                 held_line = ""
-            prompt = P("distill.user").format(reflection_text=reflection_text[:1500], became_line=became_line, held_line=held_line)
+            want_line = "" if prior_want else P("distill.want-line")
+            prompt = P("distill.user").format(
+                reflection_text=reflection_text[:1500], want_line=want_line, became_line=became_line, held_line=held_line
+            )
             response = query_model(
                 prompt=prompt,
                 model=model,
@@ -911,6 +914,8 @@ class ContextCompressionEngine:
                     )
                 except Exception:
                     pass
+            if prior_want and not resolved:
+                want = became if became and not refuse(became, "want") else prior_want  # a standing want only changes by becoming another one
             if no_longer:
                 # Sep 5: the turn path — a held fact the machine says no longer holds
                 try:

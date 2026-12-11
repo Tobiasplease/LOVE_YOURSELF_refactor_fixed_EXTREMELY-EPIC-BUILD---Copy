@@ -1013,7 +1013,7 @@ FRAGMENTS = {
             "Pull out what's worth keeping — plainly, in your own words, or 'none' for a line with nothing genuine:\n"
             "TRAIT — only if the reflection itself says something plain about what you do: that, in your own words — else 'none'.\n"
             "BELIEF — one plain thing you've come to think is true about this place or yourself.\n"
-            "WANT — one plain thing you want (if any).\n"
+            "{want_line}"
             "{became_line}"
             "KERNEL — the reflection's one load-bearing sentence, kept plain, in your own words.\n"
             "NAME — if in this reflection you called yourself by a name, that name — or 'none'.\n"
@@ -1025,7 +1025,13 @@ FRAGMENTS = {
         ),
         "note": "IDENTITY ENGINE (Reflect → Become). No example sentence — any concrete example gets aped verbatim and becomes the shape of every future persona ('I keep returning to X' was locked in for weeks). B3 (Aug 31): the 'or want to draw' nudge is GONE — wants are anything the reflection finds; the drawing trigger only listens for shapes it can serve. {became_line} is distill.became-line when a prior want stands, else empty. NAME + UNDERSTANDING (Sep 3 evening, re-entry round — feedback_lore_vs_facts): HARVEST slots only — they collect what the reflection already did, never invite invention ('or none' most days). The slot was born 'LORE — a story you're telling yourself' and REWORDED the same evening (artist: the core is deepening understanding of the world and itself, not making up stories per se — a story-shaped slot forced every developing thought through a fiction die; the parser accepts both labels). NAME → the identity name slot + ledger history; UNDERSTANDING → a thread (match-or-extend). Threads are not world-state: they re-enter with attribution + tense only (no genre labels) and never touch concepts/events/compression.",
         "used_by": ["reflection_distill"],
-        "placeholders": ["reflection_text", "became_line", "held_line"],
+        "placeholders": ["reflection_text", "want_line", "became_line", "held_line"],
+    },
+    "distill.want-line": {
+        "title": "Distillation WANT slot",
+        "text": "WANT — something you want that could actually happen, or that you could find out. Start with \"I want\".\n",
+        "note": "Dec 11: only asked when no want stands. A standing want changes through BECAME or ends through RESOLVED; asking for a fresh WANT every reflection replaced the old one every ~20 min (11 of 16 on Dec 8-9), so no want ever aged. 'Could actually happen, or that you could find out' asks for a want the room can answer; the old 'one plain thing you want' gave self-corrections ('To stop narrating absence').",
+        "used_by": ["reflection_distill"],
     },
     "distill.held-line": {
         "title": "Distillation — what you have held (turn path)",
@@ -1037,8 +1043,9 @@ FRAGMENTS = {
     "distill.became-line": {
         "title": "Distillation BECAME slot (B3)",
         "text": (
-            "BECAME — you had been wanting: \"{prior_want}\". What has that turned into, in a few plain words — or 'none' if it stands unchanged.\n"
-            "RESOLVED — if that want has been answered, met, thought through, or let go, say how in a few plain words — or 'none'.\n"
+            "BECAME — you have been wanting: \"{prior_want}\". If that has turned into a different want, the new one, starting with \"I want\" — or 'none' if it stands.\n"
+            "RESOLVED — only if something actually happened that answered that want, or you gave up on it: say what — or 'none'. "
+            "Thinking about it doesn't count.\n"
         ),
         "note": "B3 outcome slot: what-the-want-became, in the machine's own words. Only injected when a prior want exists. The answer closes the old ledger entry when the want changes; preference, aversion, fear are the machine's to name, never ours.",
         "used_by": ["reflection_distill"],
