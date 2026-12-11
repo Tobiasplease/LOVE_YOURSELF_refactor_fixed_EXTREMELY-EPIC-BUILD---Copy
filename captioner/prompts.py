@@ -3095,6 +3095,7 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
             ("lore", get_lore_line),
             ("question", get_question_line),
         ]
+        sources = [s for s in sources if s[0] in getattr(config, "CAPTION_MEMORY_SOURCES", [])]
         rr = int(getattr(agent, "_memory_surface_rr", 0) or 0)
         n_src = len(sources)
         for name, fn in sources[rr % n_src :] + sources[: rr % n_src]:
@@ -3156,7 +3157,7 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
     # 3.8 evening the machine's desire drove two draw attempts while its
     # monologue saw the want in 2 of 53 captions). Offset from the identity
     # dose (%6==0) so the interior lines don't stack on one call.
-    if not detox and not live:
+    if not detox and not live and getattr(config, "CAPTION_DESIRE_LINE", False):
         try:
             from captioner.context_compression import context_compressor
             from config.config import DESIRE_REDOSE_EVERY_N

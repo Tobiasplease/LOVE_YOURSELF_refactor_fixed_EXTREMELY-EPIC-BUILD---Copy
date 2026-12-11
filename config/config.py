@@ -1687,6 +1687,12 @@ DECIDE_EVERY_N = int(os.getenv("DECIDE_EVERY_N", 3))  # quiet captions between a
 # invented angles. captioner/prompts._quiet_subtraction.
 QUIET_SUBTRACTION = os.getenv("QUIET_SUBTRACTION", "false").lower() in ("true", "1", "yes")
 QUIET_PAPER_EVERY_N = int(os.getenv("QUIET_PAPER_EVERY_N", 8))
+# Dec 11: the caption memory slot stopped carrying the machine's own old conclusions back in. "A thought you've been developing"
+# (lore) and "From yesterday:" (reflection_echo) rode ~30% of turns and were mostly self-corrections ("The empty chair is likely
+# just a coat rack…", 19x in 63 turns); replayed without them the voice corrected less and felt more (debug/model_ab.py
+# --strip-memory). The want line went with them. Sources: familiarity, drawing_echo, reflection_echo, lore, question.
+CAPTION_MEMORY_SOURCES = [s.strip() for s in os.getenv("CAPTION_MEMORY_SOURCES", "familiarity,drawing_echo,question").split(",") if s.strip()]
+CAPTION_DESIRE_LINE = os.getenv("CAPTION_DESIRE_LINE", "false").lower() in ("true", "1", "yes")
 DECIDE_EXTRA_TOKENS = int(os.getenv("DECIDE_EXTRA_TOKENS", 30))  # room for the two lines
 DECIDE_SETTLE_S = float(os.getenv("DECIDE_SETTLE_S", 2.5))  # after the glance starts, before the check
 CHOSEN_GLANCE_DWELL_MULT = float(os.getenv("CHOSEN_GLANCE_DWELL_MULT", 1.4))
