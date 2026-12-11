@@ -1125,6 +1125,23 @@ def _encode_clip(frames: List[bytes], fps: float, scale: str) -> bytes:
             pass
 
 
+def _dump_last_caption(payload: dict, reply: str) -> None:
+    """The exact request the last caption sent (media replaced by a marker), overwritten each turn: event_log/last_caption.json."""
+    try:
+        messages = []
+        for m in payload.get("messages", []):
+            content = m.get("content")
+            if isinstance(content, list):
+                content = [c if c.get("type") == "text" else {"type": c.get("type"), "omitted": True} for c in content]
+            messages.append({"role": m.get("role"), "content": content})
+        dump = {k: v for k, v in payload.items() if k != "messages"}
+        dump.update({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "messages": messages, "reply": reply})
+        with open(os.path.join(MOOD_SNAPSHOT_FOLDER, "last_caption.json"), "w") as fh:
+            json.dump(dump, fh, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+
 def _query_native_video(
     prompt: str,
     frames: List[bytes],
@@ -1213,6 +1230,7 @@ def _query_native_video(
     response_text = _clean_continuation(data.get("choices", [{}])[0].get("message", {}).get("content", ""), prefill)
     reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
     response_text = _settle_thinking_reply(payload, response_text)
+    _dump_last_caption(payload, response_text)
     _log_thinking(payload, reasoning_text, response_text, data)
     _usage = data.get("usage", {}) or {}
     print(
