@@ -35,6 +35,16 @@ Launched from `start_impostor.sh` (the switches default to the old behaviour in
   `monologue.self-question` or `monologue.name-wrap` on caption calls. Reflections
   still carry the name.
 
+Memory reset 17:39 (backups `*.wipe-bak-20261218_17*`); `force_memory_reset.py`
+now also prunes monologue-promoted vocabulary ("kid", "striped sweater" were
+detector terms learned from the voice). First boots get a literal arrival look
+(`awakening.arrival-*-first`). After a turn the head line says how long since it
+last looked there, never sameness (`_view_verdict_line`); "you hadn't looked this
+way before" is gone. Eye probe (`debug/eye_motion_probe.py`, 30 min): 42% of buffer
+frames blurred, holds of 1.5 s or more 9% of the time, the camera follows the command
+one buffer interval (~0.5 s) late, 4.0 px/deg pan and 2.3 px/deg tilt (60° nominal
+is 5.3), so frame pose tags are early and the HFOV or servo travel is off.
+
 Artist ruling (Sep 5, restated Dec 18): **time passing is change.** The caption
 frame carries no duration at all; the Oct 18 ablation (`CAPTION_DURATION_LINES=false`)
 removed the stasis counters and nothing replaced them. First piece built, logging
