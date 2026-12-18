@@ -572,6 +572,27 @@ FRAGMENTS = {
         "used_by": ["caption"],
         "placeholders": ["label"],
     },
+    "caption.view-again": {
+        "title": "Time — looking at a thing again after time away (perception)",
+        "text": "Looking at the {term} again after {away} away.",
+        "note": "Dec 18 (artist: time passing is change; a thing seen after an hour away is a different thing to see). Fires once per visit, when a term in view starts a new visit after at least VIEW_AWAY_MIN_S out of view (spatial registry visits, detector-attested). Never across a restart. Literal on purpose (artist, Dec 18: 'Back on the curtain' is too vague; clarity serves small models and starves the purple register). Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["term", "away"],
+    },
+    "caption.view-held": {
+        "title": "Time — how long one look has lasted (perception)",
+        "text": "You have been looking at the {term} for {held}.",
+        "note": "Dec 18. Fires once when one visit to a term crosses an edge in VIEW_HELD_EDGES_S (2, 5, 10, 20, 40 minutes, then hours). An edge is an event, not a counter: the Oct 18 ablation removed lines that ticked on every call about how long nothing had happened. Prefers the term the machine chose to look at. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["term", "held"],
+    },
+    "caption.view-first-seen": {
+        "title": "Time — when a thing was first seen (perception)",
+        "text": " You first saw it {when}.",
+        "note": "Dec 18. Appended to the two view lines above when the term was first seen on an earlier day (registry first_seen, which survives memory wipes). Dates in words, never digits. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["when"],
+    },
     "caption.lore-arc": {
         "title": "Thread line — what the thought used to be",
         "text": 'A thought you\'ve been developing: "{text}" Earlier you had it as: "{was}"',

@@ -22,8 +22,11 @@ from config.config import (
     SPATIAL_REGISTRY_VFOV,
     TILT_MAX,
     TILT_MIN,
+    VIEW_VISIT_GAP_S,
     WORLD_ANCHOR_CONFIRM_DEG,
 )
+
+_BOOT_TS = time.time()
 
 
 class SpatialRegistry:
@@ -67,6 +70,7 @@ class SpatialRegistry:
                         "hits": 1,
                         "first_seen": now,
                         "last_seen": now,
+                        "visit_start": now,
                     }
                 else:
                     # World-anchor verification (Sep 3): a re-sighting NEAR the
@@ -81,6 +85,9 @@ class SpatialRegistry:
                     e["tilt"] += (tilt - e["tilt"]) * a
                     e["conf"] += (det["conf"] - e["conf"]) * a
                     e["hits"] += 1
+                    if now - e["last_seen"] > VIEW_VISIT_GAP_S or "visit_start" not in e:
+                        e["prev_visit_end"] = e["last_seen"]
+                        e["visit_start"] = now
                     e["last_seen"] = now
                     e["misses"] = 0  # re-seen anywhere = the memory holds
             stale = [t for t, e in self.entries.items() if now - e["last_seen"] > SPATIAL_REGISTRY_MAX_AGE]
@@ -93,6 +100,27 @@ class SpatialRegistry:
     def get_entries(self):
         with self.lock:
             return {t: dict(e) for t, e in self.entries.items()}
+
+    def view_time(self, term, now=None):
+        """The current visit to a term (Dec 18): how long it has been in view,
+        how long it was out of view before, when it was first seen. None when
+        the term is not in view now. A gap that spans a restart is marked: the
+        machine was off, not looking elsewhere."""
+        now = now or time.time()
+        with self.lock:
+            e = self.entries.get(term)
+            if not e or now - e["last_seen"] > VIEW_VISIT_GAP_S:
+                return None
+            start = e.get("visit_start", e["last_seen"])
+            prev = e.get("prev_visit_end")
+            return {
+                "term": term,
+                "first_seen": e.get("first_seen"),
+                "visit_start": start,
+                "visit_s": now - start,
+                "away_s": start - prev if prev else None,
+                "away_spans_boot": bool(prev and prev < _BOOT_TS),
+            }
 
     def get_anchor(self, term):
         with self.lock:

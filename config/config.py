@@ -190,6 +190,18 @@ UNNAMED_OBJECT_LINE_ENABLED = os.getenv("UNNAMED_OBJECT_LINE_ENABLED", "true").l
 UNNAMED_OBJECT_EVERY_N = int(os.getenv("UNNAMED_OBJECT_EVERY_N", 5))  # caption cycles between offers
 UNNAMED_OBJECT_TERM_COOLDOWN = float(os.getenv("UNNAMED_OBJECT_TERM_COOLDOWN", 900))  # a term named by this line waits this long
 UNNAMED_OBJECT_MIN_CONF = float(os.getenv("UNNAMED_OBJECT_MIN_CONF", 0.30))  # above the global floor: a name entering the voice needs more proof than a box
+# Time attached to what is in view (Dec 18; artist's standing ruling, Sep 5 and
+# Dec 18: time passing is change). The registry keeps per-term visits: a term
+# unseen for VIEW_VISIT_GAP_S has left view, and its next sighting starts a new
+# visit. The caption is told, in plain words, when it is looking at something
+# again after VIEW_AWAY_MIN_S away, and when one look crosses a VIEW_HELD_EDGES_S
+# edge. Always computed and logged (view_time); CAPTION_VIEW_TIME decides
+# whether it reaches the caption. Not the Oct 18 stasis counters: every line is
+# about a thing in view and changes when the gaze moves.
+CAPTION_VIEW_TIME = os.getenv("CAPTION_VIEW_TIME", "false").lower() in ("true", "1", "yes")
+VIEW_VISIT_GAP_S = float(os.getenv("VIEW_VISIT_GAP_S", 45))  # detector passes run every 4 s, up to 30 s while the head moves
+VIEW_AWAY_MIN_S = float(os.getenv("VIEW_AWAY_MIN_S", 300))
+VIEW_HELD_EDGES_S = [float(x) for x in os.getenv("VIEW_HELD_EDGES_S", "120,300,600,1200,2400,3600,7200").split(",")]
 
 OPEN_VOCAB_PROMOTION_ENABLED = True
 OPEN_VOCAB_PROMOTE_WINDOW = 300  # rolling window, in accepted captions

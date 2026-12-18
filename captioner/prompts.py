@@ -1906,6 +1906,106 @@ def pass_cue_text(at_ts: float = None) -> str:
     return P("caption.pass-cue")
 
 
+def _first_seen_words(ts: float, now: float) -> str:
+    """A day in words: 'yesterday', 'on Tuesday', 'last week', 'at the end of November'."""
+    import datetime as _dt
+
+    then, today = _dt.date.fromtimestamp(ts), _dt.date.fromtimestamp(now)
+    days = (today - then).days
+    if days <= 0:
+        return "earlier today"
+    if days == 1:
+        return "yesterday"
+    if days < 7:
+        return "on " + then.strftime("%A")
+    if days < 14:
+        return "last week"
+    part = "early in" if then.day <= 10 else "in the middle of" if then.day <= 20 else "at the end of"
+    return f"{part} {then.strftime('%B')}"
+
+
+def get_view_time_line(agent) -> str:
+    """Time attached to what is in view (Dec 18 — the artist's standing ruling
+    that time passing is change: a thing seen for a minute, for ten minutes and
+    after months are three different things to see).
+
+    Two events, each said once: a term in view starts a new visit after
+    VIEW_AWAY_MIN_S out of view, or one visit crosses a held edge. The return
+    wins; among returns, the longest away. Held edges prefer what the machine
+    chose to look at, else the strongest term in view. Always logged, so the
+    distribution can be read before CAPTION_VIEW_TIME lets it into the caption."""
+    try:
+        from config.config import CAPTION_VIEW_TIME, UNNAMED_OBJECT_MIN_CONF, VIEW_AWAY_MIN_S, VIEW_HELD_EDGES_S
+        from perception.open_vocab_detector import get_detector
+        from perception.spatial_registry import spatial_registry
+
+        det = get_detector()
+        terms = [d["term"] for d in (det.get_terms_in_view() if det else []) if d.get("term") and float(d.get("conf", 0)) >= UNNAMED_OBJECT_MIN_CONF]
+        if not terms:
+            return ""
+        now = time.time()
+        said = getattr(agent, "_view_time_said", None)
+        if said is None:
+            said = agent._view_time_said = set()
+        views = [v for v in (spatial_registry.view_time(t, now) for t in terms) if v]
+
+        kind, view, text = None, None, ""
+        returns = [
+            v
+            for v in views
+            if v["away_s"] and v["away_s"] >= VIEW_AWAY_MIN_S and not v["away_spans_boot"] and (v["term"], v["visit_start"], "again") not in said
+        ]
+        if returns:
+            view = max(returns, key=lambda v: v["away_s"])
+            kind = "again"
+            text = P("caption.view-again").format(term=view["term"], away=casual_time_string(view["away_s"] / 60))
+        else:
+            try:
+                from vision.gaze import get_glance_info
+
+                gi = get_glance_info() or {}
+            except Exception:
+                gi = {}
+            ordered = sorted(views, key=lambda v: v["term"] != gi.get("label"))
+            for v in ordered:
+                crossed = [e for e in VIEW_HELD_EDGES_S if v["visit_s"] >= e and (v["term"], v["visit_start"], e) not in said]
+                if crossed:
+                    for e in crossed:
+                        said.add((v["term"], v["visit_start"], e))
+                    view, kind = v, "held"
+                    text = P("caption.view-held").format(term=v["term"], held=casual_time_string(v["visit_s"] / 60))
+                    break
+        if not view:
+            return ""
+        said.add((view["term"], view["visit_start"], "again"))
+        if view.get("first_seen") and _first_seen_words(view["first_seen"], now) not in ("earlier today",):
+            text += P("caption.view-first-seen").format(when=_first_seen_words(view["first_seen"], now))
+        try:
+            from event_logging.event_logger import log_json_entry
+            from event_logging.log_type import LogType
+
+            log_json_entry(
+                LogType.DEBUG,
+                {
+                    "message": "View time",
+                    "action": "view_time",
+                    "kind": kind,
+                    "term": view["term"],
+                    "visit_s": round(view["visit_s"]),
+                    "away_s": round(view["away_s"]) if view["away_s"] else None,
+                    "first_seen": view["first_seen"],
+                    "in_caption": CAPTION_VIEW_TIME,
+                    "text": text,
+                },
+                print_message=f"[⏳] {text}" + ("" if CAPTION_VIEW_TIME else " (logged only)"),
+            )
+        except Exception:
+            pass
+        return text if CAPTION_VIEW_TIME else ""
+    except Exception:
+        return ""
+
+
 def get_unnamed_object_line(agent) -> str:
     """One thing in view that the recent monologue has not named (Dec 1 —
     docs/perception-to-voice-dec1.md).
@@ -2081,6 +2181,12 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
     except Exception:
         pass
 
+    # Dec 18: time attached to what is in view. Computed (and logged) every
+    # call so a return is never silently consumed; it yields to anything louder.
+    view_line = get_view_time_line(agent)
+    if view_line and not parts:
+        parts.append(view_line)
+
     # Dec 1: and the other direction — something in view it has not named.
     # Only when nothing louder is already in this line; a new name is the
     # quietest fact here and must never displace a person or a change.
@@ -2095,7 +2201,8 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
     last_drift = getattr(agent, "_last_time_drift", None)
     if last_drift is None:
         agent._last_time_drift = now
-    elif now - last_drift > 300 and not parts:
+    elif now - last_drift > 300 and not parts and not bool(getattr(config, "CAPTION_VIEW_TIME", False)):
+        # vague, unattested filler (prompt inventory C12); the view-time line replaces it
         parts.append("A while's passed.")
         agent._last_time_drift = now
 

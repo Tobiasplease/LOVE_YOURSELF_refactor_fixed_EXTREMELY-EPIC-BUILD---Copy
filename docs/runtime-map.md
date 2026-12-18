@@ -35,11 +35,18 @@ Launched from `start_impostor.sh` (the switches default to the old behaviour in
   `monologue.self-question` or `monologue.name-wrap` on caption calls. Reflections
   still carry the name.
 
-Known gap, artist ruling (Sep 5, restated Dec 18): **time passing is change.** The
-caption frame currently carries no duration at all; the Oct 18 ablation
-(`CAPTION_DURATION_LINES=false`) removed the stasis counters and nothing replaced
-them. Next: durations attached to what is looked at (how long this time, when first
-seen), not counters of waiting.
+Artist ruling (Sep 5, restated Dec 18): **time passing is change.** The caption
+frame carries no duration at all; the Oct 18 ablation (`CAPTION_DURATION_LINES=false`)
+removed the stasis counters and nothing replaced them. First piece built, logging
+only (`CAPTION_VIEW_TIME=false`): the spatial registry keeps per-term visits
+(`visit_start`, `prev_visit_end`; `view_time()`), and `prompts.get_view_time_line`
+works out, once per event, "Looking at the {term} again after {away} away." (after
+`VIEW_AWAY_MIN_S` out of view, never across a restart) or "You have been looking at
+the {term} for {held}." (at `VIEW_HELD_EDGES_S`), plus " You first saw it {when}."
+for earlier days. Every event is logged (`action: view_time`, `[⏳]`), so how often
+each would be true can be read before it reaches the caption. With the switch on,
+"A while's passed." stops. Test: `debug/test_view_time.py`. Still to come: company
+("alone since…"), the want's age, the clock.
 
 ## LIVE CHANGE Dec 8 2026 — the numeral gate covers the name slot
 
