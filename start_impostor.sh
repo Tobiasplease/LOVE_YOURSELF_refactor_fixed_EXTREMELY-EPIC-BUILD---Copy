@@ -27,7 +27,11 @@ STOP_FILE="$REPO/STOP"
 #   DECIDE_EVERY_N=8               the LOOK/EXPECT ask in quiet (was 3)
 #   STREAM_WINDOW=8                own recent thoughts in view (was 24)
 #   PHANTOM_PRESENCE_GATE=false    stopped discarding true sightings of the artist at the desk
-VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING_BUDGET=200 VIDEO_CLIP_CRF=16 VIDEO_CLIP_PRESET=veryfast QUIET_SUBTRACTION=true DECIDE_EVERY_N=8 STREAM_WINDOW=8 PHANTOM_PRESENCE_GATE=false"
+# Dec 18 subtraction (one change, then measure against the Dec 8-18 runs):
+#   CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory   the caption speaks without the hidden look
+#   CAPTION_FELT_WORDS=false       the felt phrase stops reaching the caption as words
+#   CAPTION_IDENTITY_LINES=false   no self-thought, carried question or name on caption calls
+VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING_BUDGET=200 VIDEO_CLIP_CRF=16 VIDEO_CLIP_PRESET=veryfast QUIET_SUBTRACTION=true DECIDE_EVERY_N=8 STREAM_WINDOW=8 PHANTOM_PRESENCE_GATE=false CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory CAPTION_FELT_WORDS=false CAPTION_IDENTITY_LINES=false"
 
 rm -f "$STOP_FILE"
 tmux kill-session -t "$SESSION_NAME" 2>/dev/null
@@ -43,6 +47,6 @@ tmux send-keys -t "$SESSION_NAME:0" "$VOICE_ENV" C-m
 tmux send-keys -t "$SESSION_NAME:0" \
   'while [ ! -f STOP ]; do echo "=== starting machine (3.8 stack, Dec 8 voice) ==="; ./run_38.sh; echo "=== machine exited — restarting in 5s (./stop_machine.sh to end) ==="; sleep 5; done; echo "=== STOP present — supervisor loop ended ==="' C-m
 
-echo "[start] session '$SESSION_NAME' running the 3.8 stack (Dec 8 voice)"
+echo "[start] session '$SESSION_NAME' running the 3.8 stack (Dec 8 voice, Dec 18 subtraction)"
 echo "[start] attach:  tmux attach -t $SESSION_NAME"
 echo "[start] stop:    $REPO/stop_machine.sh"

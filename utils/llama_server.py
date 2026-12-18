@@ -122,6 +122,8 @@ def _apply_caption_thinking(messages: list, payload: dict, prefill: str, prompt_
 
     if prompt_type not in _CAPTION_TYPES or not getattr(_c, "CAPTION_THINKING", False):
         return prefill
+    if prompt_type not in getattr(_c, "CAPTION_THINKING_TYPES", _CAPTION_TYPES):
+        return prefill
     if messages and messages[-1].get("role") == "assistant":
         # Only up to its last whole sentence: a seam cut mid-word at the token
         # cap ("…which way it po") was completed as the next reply's opening

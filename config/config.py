@@ -1003,6 +1003,13 @@ CAPTION_NUM_PREDICT_INWARD = int(os.getenv("CAPTION_NUM_PREDICT_INWARD", 70))  #
 # Reasoning is logged to event_log/caption_thinking.jsonl.
 CAPTION_THINKING = os.getenv("CAPTION_THINKING", "false").lower() in ("true", "1", "yes")
 CAPTION_THINKING_BUDGET = int(os.getenv("CAPTION_THINKING_BUDGET", 200))
+# Which calls think (Dec 18). Over Dec 8-18, 85-90% of caption thoughts ran out
+# their budget and 22-32% of replies were stubs under 45 characters; on drift,
+# wander and memory the thinking took verbatim copies 3 -> 0 (Dec 8), so those
+# can keep it while the caption speaks without it.
+CAPTION_THINKING_TYPES = tuple(
+    t.strip() for t in os.getenv("CAPTION_THINKING_TYPES", "caption,caption_reroute,drift_turn,wander_hop,memory").split(",") if t.strip()
+)
 # Appended to the hidden reasoning when the budget runs out, so the thought
 # closes instead of spilling into the reply. Never reaches the voice.
 CAPTION_THINKING_BUDGET_MESSAGE = os.getenv("CAPTION_THINKING_BUDGET_MESSAGE", " That's enough looking.")
@@ -1276,6 +1283,18 @@ CAPTION_DURATION_LINES = os.getenv("CAPTION_DURATION_LINES", "false").lower() in
 # latest caption's passing metaphor to a durable fact and then reasoned from it.
 # Off means the self channel is EMPTY until the diary fills it; self_notes and
 # the durable ledger stop growing (both keep their files).
+# Dec 18 subtraction (docs/what-made-it-alive.md I5, prompt-inventory S12/C1,
+# S14-S16). FELT_WORDS false: the felt phrase stops reaching the caption as
+# words, in the frame ("Right now: observant.") and the cue ("watchful, then
+# observant."); the read still runs and still shapes sampling. Replies took it
+# as an instruction ("Observant first: catalog before I care…"; the thinking:
+# "The instruction at the end"). IDENTITY_LINES false: the dated self-thought,
+# the carried question and the name stop riding caption calls; reflections
+# still see them. The question had carried one premise for ten days ("Why did
+# the figure in the striped sweater stay so long?").
+CAPTION_FELT_WORDS = os.getenv("CAPTION_FELT_WORDS", "true").lower() in ("1", "true", "yes")
+CAPTION_IDENTITY_LINES = os.getenv("CAPTION_IDENTITY_LINES", "true").lower() in ("1", "true", "yes")
+
 COMPRESSION_SELF_FACT_SLOT = os.getenv("COMPRESSION_SELF_FACT_SLOT", "false").lower() in ("1", "true", "yes")
 
 # The REPEATING slot — built Sep 5 so that catching itself looping would be a

@@ -148,7 +148,7 @@ def get_monologue_system_prompt(mode: str, emotional_state: str = "calm", agent=
         try:
             from config.config import FELT_FRAME_ENABLED
 
-            if FELT_FRAME_ENABLED:
+            if FELT_FRAME_ENABLED and getattr(config, "CAPTION_FELT_WORDS", True):
                 from captioner.context_compression import context_compressor as _cc
 
                 _felt = (_cc.get_felt_state() or "").strip()
@@ -169,7 +169,7 @@ def get_monologue_system_prompt(mode: str, emotional_state: str = "calm", agent=
     # elicits invented critics, which the distiller then re-confirms off the
     # machine's own echo. Introspective/awakening beats always carry it;
     # other modes see it every IDENTITY_EVERY_N_CAPTIONS.
-    if not detox and _identity_due(agent, mode):
+    if not detox and getattr(config, "CAPTION_IDENTITY_LINES", True) and _identity_due(agent, mode):
         try:
             # Sep 8: no standing self-description (see monologue.self-wrap note).
             # Identity enters as material for reasoning: a dated conclusion
@@ -3133,7 +3133,7 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
         pass
 
     # 5. FELT STATE (once, natural language)
-    if not detox:
+    if not detox and getattr(config, "CAPTION_FELT_WORDS", True):
         try:
             from captioner.context_compression import context_compressor
 

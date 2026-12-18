@@ -19,6 +19,28 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## LIVE CHANGE Dec 18 2026 — the subtraction run
+
+Launched from `start_impostor.sh` (the switches default to the old behaviour in
+`config/config.py`; only the launcher turns them off):
+
+- `CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory`: the caption and its
+  reroute no longer think first. Over Dec 8–18, 85–90% of caption thoughts ran out
+  of budget, 22–32% of replies were stubs under 45 characters, and ~60% of the
+  hidden thoughts called the input "the user".
+- `CAPTION_FELT_WORDS=false`: no `monologue.felt-frame` ("Right now: X.") in the
+  frame and no "X, then Y." in the cue (`prompts.py` §5). The felt read still runs
+  and still modulates sampling (`FELT_SAMPLING_ENABLED`).
+- `CAPTION_IDENTITY_LINES=false`: no `monologue.self-thought`,
+  `monologue.self-question` or `monologue.name-wrap` on caption calls. Reflections
+  still carry the name.
+
+Known gap, artist ruling (Sep 5, restated Dec 18): **time passing is change.** The
+caption frame currently carries no duration at all; the Oct 18 ablation
+(`CAPTION_DURATION_LINES=false`) removed the stasis counters and nothing replaced
+them. Next: durations attached to what is looked at (how long this time, when first
+seen), not counters of waiting.
+
 ## LIVE CHANGE Dec 8 2026 — the numeral gate covers the name slot
 
 Tests: `debug/test_invented_numerals.py`. Artist, after a week's running:
