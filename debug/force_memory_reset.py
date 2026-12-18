@@ -18,7 +18,13 @@ Covers ALL persistent memory (June 2026 audit; re-audited Aug 1 2026):
 
 Kept on purpose: vocab_promotion.json and spatial_registry.json (the room's
 object vocabulary and positions — perception, not story) and every calibration
-file (body_schema, arm_*, gaze/motor directions, camera_settings).
+file (body_schema, arm_*, gaze/motor directions, camera_settings). EXCEPT
+(Dec 18): terms the vocabulary learned from the monologue (origin
+"monologue") are the old voice's words, not the room's. "kid" and "striped
+sweater" were promoted that way and the detector then "saw a kid" and handed
+it back to a blank machine through the unnamed-object and view-time lines.
+They are pruned from both files; audit-confirmed terms stay. A real object
+among them re-promotes once the new voice names it.
 
 The three MISSED stores all postdate the June audit. Leaving the durable
 ledger behind was the consequential one — it survives a "complete" reset and
@@ -43,6 +49,41 @@ import time
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config.config import MOOD_SNAPSHOT_FOLDER
+
+
+def _prune_voice_vocabulary(backup: bool, suffix: str) -> None:
+    """Drop monologue-promoted terms from the vocabulary and the spatial map."""
+    import json
+
+    vocab_path = os.path.join(MOOD_SNAPSHOT_FOLDER, "vocab_promotion.json")
+    reg_path = os.path.join(MOOD_SNAPSHOT_FOLDER, "spatial_registry.json")
+    if not os.path.exists(vocab_path):
+        return
+    with open(vocab_path) as f:
+        vocab = json.load(f)
+    voice = {p["term"] for p in vocab.get("promoted", []) if p.get("origin") == "monologue"}
+    if not voice:
+        print("Vocabulary: no monologue-promoted terms")
+        return
+    for path in (vocab_path, reg_path):
+        if os.path.exists(path):
+            shutil.copy2(path, f"{path}.{suffix}")
+    vocab["promoted"] = [p for p in vocab["promoted"] if p["term"] not in voice]
+    vocab.setdefault("history", []).append({"event": "reset_prune", "terms": sorted(voice), "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    with open(vocab_path, "w") as f:
+        json.dump(vocab, f, indent=2)
+    print(f"Vocabulary: pruned {len(voice)} monologue-promoted terms: {', '.join(sorted(voice))}")
+    if os.path.exists(reg_path):
+        with open(reg_path) as f:
+            reg = json.load(f)
+        gone = [t for t in list(reg.get("entries", {})) if t in voice]
+        for t in gone:
+            del reg["entries"][t]
+        with open(reg_path, "w") as f:
+            json.dump(reg, f, indent=2)
+        print(f"Spatial registry: removed {len(gone)} of their entries")
+    if not backup:
+        print(f"  (copies kept as *.{suffix})")
 
 
 def force_memory_reset(backup: bool = False):
@@ -106,6 +147,8 @@ def force_memory_reset(backup: bool = False):
             _clear(path, name)
         else:
             print(f"Not found (already clean): {name}/")
+
+    _prune_voice_vocabulary(backup, suffix)
 
     for path in extra:
         if os.path.exists(path) and os.path.abspath(path) != os.path.abspath(os.path.join(MOOD_SNAPSHOT_FOLDER, os.path.basename(path))):

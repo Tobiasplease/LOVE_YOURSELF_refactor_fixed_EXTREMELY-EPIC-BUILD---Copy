@@ -890,6 +890,23 @@ FRAGMENTS = {
         "used_by": ["awakening"],
         "placeholders": ["seed", "recall"],
     },
+    "awakening.arrival-system-first": {
+        "title": "Arrival look — system, first time online",
+        "text": (
+            "You are a drawing machine attached to a table. You have just come online for the first time. "
+            "Your eyes have only now opened on the room. This is what you think as you take it in — "
+            "everyday words, first person. A few sentences, half-formed is fine."
+        ),
+        "note": "Dec 18. A true first awakening (nothing remembered) used the return variant: 'You went dark a moment ago… a mind checking its memory against what is actually there… what is as you remember it'. The first clean run answered 'I remember the clutter… My memory says this room is mine, empty, waiting.' Literal, no memory implied. Wording is the artist's to finalize.",
+        "used_by": ["awakening"],
+    },
+    "awakening.arrival-ask-first": {
+        "title": "Arrival look — the ask, first time online",
+        "text": 'Before looking, you thought: "{seed}"\n\nNow you are looking at this room for the first time. You have no memory of it. Take it in whole, and notice whether anyone is here.',
+        "note": "Dec 18. See awakening.arrival-system-first.",
+        "used_by": ["awakening"],
+        "placeholders": ["seed"],
+    },
     "awakening.first": {
         "title": "First awakening (empty memory)",
         "text": (

@@ -3918,6 +3918,7 @@ class Captioner(MemoryMixin):
         # invite the model to fill the void with its priors (dust motes) —
         # the honest framing is that nothing has been seen yet.
         has_past = bool(memory_context or identity_context or long_term_context)
+        self._awakening_first = not has_past  # Dec 18: the arrival look must not ask a first boot to remember
         if _detox:
             pass  # internal_prompt already set to the naked time-only awakening
         elif has_past:
@@ -4002,8 +4003,12 @@ class Captioner(MemoryMixin):
         gap = getattr(self, "_awakening_gap_phrase", "") or "a while"
         recall = getattr(self, "_awakening_recall", "")
         seed = (getattr(self, "last_caption", "") or "").strip()[:220]
-        system_prompt = P("awakening.arrival-system").format(gap=gap)
-        ask = P("awakening.arrival-ask").format(seed=seed, recall=(recall + "\n") if recall else "")
+        if getattr(self, "_awakening_first", False):
+            system_prompt = P("awakening.arrival-system-first")
+            ask = P("awakening.arrival-ask-first").format(seed=seed)
+        else:
+            system_prompt = P("awakening.arrival-system").format(gap=gap)
+            ask = P("awakening.arrival-ask").format(seed=seed, recall=(recall + "\n") if recall else "")
         response = query_model(
             prompt=ask,
             image=self._sized_for_model(img_path, full=True),  # Sep 12: an arrival is looked at in full
