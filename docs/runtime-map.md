@@ -72,6 +72,15 @@ ten times in two hours; `memory.ask-real` is now "A thought or two about it, in 
 own words."), its age is the day in words ("first noticed earlier today"), and the
 stacked "A memory is surfacing…" system line is gone.
 
+Same evening, first spoken line lost: the cue carrying it was rejected as a repeat
+and rerouted to a memory beat, while the line had already started its quiet gap.
+Now a line is only *offered* (`_view_time_pending`); it counts as said when the
+caption whose cue carried it (`_cue_view_line`) is admitted to the stream
+(`Captioner._view_time_confirm`, called after `_stream_push` on the main path),
+and an unconfirmed line is offered again for up to two minutes. The memory beat's
+fallback "this place — you've been here before" (said to a fifteen-minute-old
+machine) is now "this room, which you first saw {when}" from `lifetime_state`.
+
 ## LIVE CHANGE Dec 8 2026 — the numeral gate covers the name slot
 
 Tests: `debug/test_invented_numerals.py`. Artist, after a week's running:

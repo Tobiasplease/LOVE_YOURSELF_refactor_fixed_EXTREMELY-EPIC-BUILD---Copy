@@ -215,6 +215,17 @@ class Captioner(MemoryMixin):
         except Exception:
             pass
 
+    def _view_time_confirm(self) -> None:
+        """Dec 18: a view-time line counts as said (and starts its quiet gap)
+        only when the caption whose cue carried it reached the stream."""
+        line = getattr(self, "_cue_view_line", None)
+        pending = getattr(self, "_view_time_pending", None)
+        if line and pending and pending.get("text") == line:
+            self._view_time_last_ts = time.time()
+            self._view_time_pending = None
+            self._cue_view_line = None
+            print(f"[⏳] said: {line}")
+
     def _stream_push(self, text: str) -> None:
         """All stream writes go through here so the timestamp deque stays in
         sync.
@@ -3417,6 +3428,7 @@ class Captioner(MemoryMixin):
         # are displayed and logged but never propagate
         if caption and getattr(self, "_stream_store_ok", True) and self._stream_admissible(caption):
             self._stream_push(caption.strip())
+            self._view_time_confirm()
             self._skip_streak = 0  # the thread grew — the thought is moving again
             self._consolidate_stream_if_needed()
 

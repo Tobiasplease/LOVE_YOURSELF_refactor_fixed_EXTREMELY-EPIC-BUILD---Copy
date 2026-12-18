@@ -1967,11 +1967,19 @@ def get_view_time_line(agent) -> str:
         from perception.open_vocab_detector import get_detector
         from perception.spatial_registry import spatial_registry
 
+        now = time.time()
+        # Dec 18: a line counts as said only once a caption that carried it is
+        # admitted to the stream (captioner, _view_time_confirm); a cue thrown
+        # away by a repeat reroute offers the same line again for a while.
+        pending = getattr(agent, "_view_time_pending", None)
+        if pending and CAPTION_VIEW_TIME:
+            if now - pending["ts"] <= 120:
+                return pending["text"]
+            agent._view_time_pending = None
         det = get_detector()
         dets = [d for d in (det.get_terms_in_view() if det else []) if d.get("term") and float(d.get("conf", 0)) >= UNNAMED_OBJECT_MIN_CONF]
         if not dets:
             return ""
-        now = time.time()
         said = getattr(agent, "_view_time_said", None)
         if said is None:
             said = agent._view_time_said = set()
@@ -2023,7 +2031,7 @@ def get_view_time_line(agent) -> str:
 
         spoken = CAPTION_VIEW_TIME and now - float(getattr(agent, "_view_time_last_ts", 0.0) or 0.0) >= VIEW_TIME_MIN_GAP_S
         if spoken:
-            agent._view_time_last_ts = now
+            agent._view_time_pending = {"text": text, "ts": now}
         try:
             from event_logging.event_logger import log_json_entry
             from event_logging.log_type import LogType
@@ -2230,9 +2238,11 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
 
     # Dec 18: time attached to what is in view. Computed (and logged) every
     # call so a return is never silently consumed; it yields to anything louder.
+    agent._cue_view_line = None
     view_line = get_view_time_line(agent)
     if view_line and not parts:
         parts.append(view_line)
+        agent._cue_view_line = view_line
 
     # Dec 1: and the other direction — something in view it has not named.
     # Only when nothing louder is already in this line; a new name is the
@@ -2947,9 +2957,13 @@ def determine_prompt_mode(gaze_state: str, gaze_direction: str, person_present: 
 def build_memory_mode_prompt(agent) -> tuple:
     """Build memory mode prompt: pull actual caption text from long-term memory.
 
+    Dec 18: a memory cue carries no view-time line, so a reroute here must not
+    confirm one (captioner._view_time_confirm reads _cue_view_line).
+
     Returns:
         tuple: (prompt_str, mode) - prompt and "memory" mode
     """
+    agent._cue_view_line = None
     try:
         # Ledger remembering (north-star: re-express, don't replay): surface a
         # NEUTRAL fact about a recurring object — what it is, when first noticed,
@@ -3004,7 +3018,22 @@ def build_memory_mode_prompt(agent) -> tuple:
             pass
 
         if not mem_text:
-            mem_text = P("memory.fallback-place")
+            # Dec 18: was "this place — you've been here before", said to a
+            # machine fifteen minutes old. The fact is when it first saw the room.
+            when = "earlier today"
+            try:
+                import json as _json
+                import os as _os
+
+                from config.config import MOOD_SNAPSHOT_FOLDER
+
+                with open(_os.path.join(MOOD_SNAPSHOT_FOLDER, "lifetime_state.json")) as _f:
+                    _first = float(_json.load(_f).get("first_boot") or 0)
+                if _first:
+                    when = _first_seen_words(_first, _time.time())
+            except Exception:
+                pass
+            mem_text = P("memory.fallback-place").format(when=when)
 
         # Get recent caption thread (max 2 recent captions)
         thread = build_caption_thread(agent, max_captions=2)

@@ -56,6 +56,15 @@ class Agent:
     pass
 
 
+def say(agent):
+    """The line, as if the caption that carried it was admitted (captioner._view_time_confirm)."""
+    line = prompts.get_view_time_line(agent)
+    if line and getattr(agent, "_view_time_pending", None):
+        agent._view_time_last_ts = CLOCK[0]
+        agent._view_time_pending = None
+    return line
+
+
 def see(*terms):
     IN_VIEW[:] = terms
     reg.update_from_detections([{"term": t, "box": (600, 320, 680, 400), "pan": 90.0, "tilt": 90.0, "conf": 0.8} for t in terms], (720, 1280, 3))
@@ -80,30 +89,30 @@ def main():
         print(f"{'ok  ' if ok else 'FAIL'} {label}: {got!r}" + ("" if ok else f"  (want {want!r})"))
 
     see("wooden chair")
-    check("first sight says nothing", prompts.get_view_time_line(agent), "")
+    check("first sight says nothing", say(agent), "")
     advance(125, "wooden chair")
-    check("two minutes on one thing", prompts.get_view_time_line(agent), "The wooden chair has been in view for a few minutes.")
-    check("an edge is said once", prompts.get_view_time_line(agent), "")
+    check("two minutes on one thing", say(agent), "The wooden chair has been in view for a few minutes.")
+    check("an edge is said once", say(agent), "")
 
     advance(30, "curtain")  # the chair is out of view
     IN_VIEW[:] = []
     CLOCK[0] += 3600
     see("wooden chair")
-    check("again after an hour away", prompts.get_view_time_line(agent), "Looking at the wooden chair again after about an hour away.")
-    check("a return is said once", prompts.get_view_time_line(agent), "")
+    check("again after an hour away", say(agent), "Looking at the wooden chair again after about an hour away.")
+    check("a return is said once", say(agent), "")
 
     advance(60, "curtain")
     see("curtain")
-    check("the curtain was out of view that hour too", prompts.get_view_time_line(agent), "Looking at the curtain again after about an hour away.")
+    check("the curtain was out of view that hour too", say(agent), "Looking at the curtain again after about an hour away.")
     see("wooden chair")
-    check("a minute away is not a return", prompts.get_view_time_line(agent), "")
+    check("a minute away is not a return", say(agent), "")
 
     reg.entries["wooden chair"]["first_seen"] = CLOCK[0] - 20 * 86400
     advance(30, "curtain")
     IN_VIEW[:] = []
     CLOCK[0] += 600
     see("wooden chair")
-    line = prompts.get_view_time_line(agent)
+    line = say(agent)
     check("first seen on an earlier day", line.startswith("Looking at the wooden chair again after about") and "You first saw it" in line, True)
     print("     ", line)
 
@@ -111,16 +120,16 @@ def main():
     CLOCK[0] += 600
     see("curtain")
     reg.entries["curtain"]["prev_visit_end"] = sr._BOOT_TS - 100
-    check("a gap across a restart is not a return", prompts.get_view_time_line(agent).startswith("Looking at the curtain"), False)
+    check("a gap across a restart is not a return", say(agent).startswith("Looking at the curtain"), False)
 
     # one subject: of two things in view, the one nearer the centre
     CENTRE.update({"wooden chair": 0.9, "curtain": 0.5})
     IN_VIEW[:] = []
     CLOCK[0] += 900
     see("wooden chair", "curtain")
-    prompts.get_view_time_line(agent)  # both return; fewer than three is not the room
+    say(agent)  # both return; fewer than three is not the room
     advance(130, "wooden chair", "curtain")
-    check("the subject is the term nearest the centre", prompts.get_view_time_line(agent), "The curtain has been in view for a few minutes.")
+    check("the subject is the term nearest the centre", say(agent), "The curtain has been in view for a few minutes.")
     CENTRE.clear()
 
     # three or more returning together are one line about the room
@@ -130,7 +139,7 @@ def main():
     IN_VIEW[:] = []
     CLOCK[0] += 1200
     see("bucket", "lamp", "shelf")
-    check("several returns at once are the room", prompts.get_view_time_line(agent), "Looking at the room again after about twenty minutes away.")
+    check("several returns at once are the room", say(agent), "Looking at the room again after about twenty minutes away.")
 
     # at most one spoken line per gap
     from config import config as _cfg
@@ -139,13 +148,22 @@ def main():
     agent2 = Agent()
     see("ladder")
     advance(125, "ladder")
-    first = prompts.get_view_time_line(agent2)
+    first = say(agent2)
     IN_VIEW[:] = []
     CLOCK[0] += 600
     see("ladder")
-    check("a second line inside the gap is logged, not spoken", (bool(first), prompts.get_view_time_line(agent2)), (True, ""))
+    check("a second line inside the gap is logged, not spoken", (bool(first), say(agent2)), (True, ""))
     check("and it was logged", LOGGED[-1].get("in_caption"), False)
     _cfg.VIEW_TIME_MIN_GAP_S = 0
+
+    # a cue that was thrown away offers the same line again; once admitted it is gone
+    agent3 = Agent()
+    see("stool")
+    advance(125, "stool")
+    offered = prompts.get_view_time_line(agent3)
+    check("not admitted: offered again", prompts.get_view_time_line(agent3), offered)
+    say(agent3)
+    check("admitted: then quiet", prompts.get_view_time_line(agent3), "")
 
     check("every fired line was logged", all(e.get("action") == "view_time" for e in LOGGED) and len(LOGGED) >= 3, True)
     for when in (0, 1, 3, 9, 25):

@@ -813,8 +813,10 @@ FRAGMENTS = {
     },
     "memory.fallback-place": {
         "title": "Memory fallback (no concept)",
-        "text": "this place — you've been here before",
+        "text": "this room, which you first saw {when}",
+        "note": "REWORDED Dec 18: 'this place — you've been here before' was vague, and on a fresh machine it claimed a past. {when} is the day of the first boot in words (lifetime_state first_boot). Wording is the artist's to finalize.",
         "used_by": ["memory"],
+        "placeholders": ["when"],
     },
     "memory.thread-wrap": {
         "title": "Current-thread wrapper",
