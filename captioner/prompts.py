@@ -895,6 +895,20 @@ def _quiet_subtraction(agent) -> bool:
     return bool(getattr(config, "QUIET_SUBTRACTION", False)) and not bool(getattr(agent, "_salience_hot", False))
 
 
+def _view_verdict_line(direction: str, verdict, away_s) -> str:
+    """What the pose referee measured after a turn, literally (Dec 18): the
+    turn, and either how long since this direction was last looked at or that
+    something here is different. Never sameness (Dec 11), never 'before'."""
+    away = casual_time_string(away_s / 60) if away_s and away_s >= 120 else "a minute"
+    if verdict == "changed":
+        return P("caption.view-changed").format(direction=direction, away=away)
+    if verdict in ("unchanged", "rebaselined") and away_s and away_s >= 120:
+        return P("caption.view-as-was").format(direction=direction, away=away)
+    if verdict in ("unchanged", "rebaselined", "baselined", "new"):
+        return P("caption.view-new").format(direction=direction)
+    return ""
+
+
 def _head_line_from(agent, pan: float, tilt: float, direction: str, verdict, now: float) -> str:
     """Pure core of get_head_line (testable without the gaze hardware).
 
@@ -921,18 +935,24 @@ def _head_line_from(agent, pan: float, tilt: float, direction: str, verdict, now
     # a view that changed, or one never seen, is said; "you're looking right"
     # and "as it was when you last looked" rode every caption and the voice
     # narrated its own gaze ("Right side it is then." "Up. Right up.").
+    away_s = getattr(agent, "_last_view_away_s", None)
     if _quiet_subtraction(agent):
-        frag = {"changed": "caption.view-changed", "baselined": "caption.view-new", "new": "caption.view-new"}.get(verdict)
-        return P(frag).format(direction=direction) if frag and held_s <= HEAD_TURN_VERDICT_S else ""
+        if held_s > HEAD_TURN_VERDICT_S:
+            return ""
+        from config.config import VIEW_AWAY_MIN_S
+
+        if verdict in ("unchanged", "rebaselined") and not (away_s and away_s >= VIEW_AWAY_MIN_S):
+            return ""
+        return _view_verdict_line(direction, verdict, away_s)
     if held_s >= HEAD_STANDING_AFTER_S and bool(getattr(config, "CAPTION_DURATION_LINES", False)):
         return P("caption.looking-for").format(direction=direction, duration=felt_duration(held_s))
     if held_s > HEAD_TURN_VERDICT_S or now - float(getattr(agent, "_expect_checked_at", 0.0) or 0.0) < 5.0:
         if bool(getattr(config, "CAPTION_DIRECTION_LINE", True)) and now - float(getattr(agent, "_expect_checked_at", 0.0) or 0.0) >= 5.0:
             return P("caption.looking-plain").format(direction=direction)
         return ""
-    frag = {"unchanged": "caption.view-as-was", "changed": "caption.view-changed", "baselined": "caption.view-new", "new": "caption.view-new"}.get(verdict)
-    if frag:
-        return P(frag).format(direction=direction)
+    line = _view_verdict_line(direction, verdict, away_s)
+    if line:
+        return line
     # Oct 19 supply fix: no verdict to give, so state the bare direction rather
     # than leaving a vacuum the machine fills with an invented angle.
     if bool(getattr(config, "CAPTION_DIRECTION_LINE", True)):
@@ -2137,12 +2157,14 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
             cur["checked"] = True
             agent._expect_checked_at = _time.time()  # Sep 11: get_head_line yields to this line
             verdict = getattr(agent, "_last_view_verdict", None)
-            outcome = {
-                "unchanged": "the view there is as it was",
-                "changed": "the view there has changed since you last looked",
-                "baselined": "you hadn't looked there before",
-                "new": "you hadn't looked there before",
-            }.get(verdict, "you hadn't looked there before")
+            away_s = getattr(agent, "_last_view_away_s", None)
+            away = casual_time_string(away_s / 60) if away_s and away_s >= 120 else "a minute"
+            if verdict == "changed":
+                outcome = P("caption.expect-different").format(away=away)
+            elif verdict in ("unchanged", "rebaselined") and away_s and away_s >= 120:
+                outcome = P("caption.expect-last-looked").format(away=away)
+            else:
+                outcome = ""
             if cur.get("expect"):
                 parts.append(P("caption.expect-check").format(expect=cur["expect"].rstrip("."), outcome=outcome))
                 try:

@@ -938,6 +938,7 @@ class Captioner(MemoryMixin):
                         verdict = self._pose_views.observe(_cv2.resize(img, (64, 64)), last_det.get("pan"), last_det.get("tilt"), time.time())
                         counts[verdict["status"]] = counts.get(verdict["status"], 0) + 1
                         self._last_view_verdict = verdict["status"]  # Sep 5: the expectation check reads this
+                        self._last_view_away_s = verdict.get("away_s")  # Dec 18: and says how long since the last look
                         if verdict["status"] == "changed":
                             view_changed = True
                             world_change_away_s = float(verdict.get("away_s", 0.0))
