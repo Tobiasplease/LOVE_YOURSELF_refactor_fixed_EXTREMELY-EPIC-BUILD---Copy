@@ -31,7 +31,8 @@ STOP_FILE="$REPO/STOP"
 #   CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory   the caption speaks without the hidden look
 #   CAPTION_FELT_WORDS=false       the felt phrase stops reaching the caption as words
 #   CAPTION_IDENTITY_LINES=false   no self-thought, carried question or name on caption calls
-VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING_BUDGET=200 VIDEO_CLIP_CRF=16 VIDEO_CLIP_PRESET=veryfast QUIET_SUBTRACTION=true DECIDE_EVERY_N=8 STREAM_WINDOW=8 PHANTOM_PRESENCE_GATE=false CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory CAPTION_FELT_WORDS=false CAPTION_IDENTITY_LINES=false"
+#   CAPTION_VIEW_TIME=true         time attached to what is in view, in plain words, at most every 4 min
+VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING_BUDGET=200 VIDEO_CLIP_CRF=16 VIDEO_CLIP_PRESET=veryfast QUIET_SUBTRACTION=true DECIDE_EVERY_N=8 STREAM_WINDOW=8 PHANTOM_PRESENCE_GATE=false CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory CAPTION_FELT_WORDS=false CAPTION_IDENTITY_LINES=false CAPTION_VIEW_TIME=true"
 
 rm -f "$STOP_FILE"
 tmux kill-session -t "$SESSION_NAME" 2>/dev/null

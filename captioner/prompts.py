@@ -1949,57 +1949,81 @@ def get_view_time_line(agent) -> str:
     that time passing is change: a thing seen for a minute, for ten minutes and
     after months are three different things to see).
 
-    Two events, each said once: a term in view starts a new visit after
-    VIEW_AWAY_MIN_S out of view, or one visit crosses a held edge. The return
-    wins; among returns, the longest away. Held edges prefer what the machine
-    chose to look at, else the strongest term in view. Always logged, so the
-    distribution can be read before CAPTION_VIEW_TIME lets it into the caption."""
+    One subject: what the machine chose to look at, else the term nearest the
+    centre of the frame. Events, each said once: the subject (or, when
+    VIEW_ROOM_RETURN_MIN terms return together, the room) is in view again
+    after VIEW_AWAY_MIN_S, or the subject's visit crosses a held edge. At most
+    one line per VIEW_TIME_MIN_GAP_S. Always logged, so the distribution can be
+    read whether or not CAPTION_VIEW_TIME lets it into the caption."""
     try:
-        from config.config import CAPTION_VIEW_TIME, UNNAMED_OBJECT_MIN_CONF, VIEW_AWAY_MIN_S, VIEW_HELD_EDGES_S
+        from config.config import (
+            CAPTION_VIEW_TIME,
+            UNNAMED_OBJECT_MIN_CONF,
+            VIEW_AWAY_MIN_S,
+            VIEW_HELD_EDGES_S,
+            VIEW_ROOM_RETURN_MIN,
+            VIEW_TIME_MIN_GAP_S,
+        )
         from perception.open_vocab_detector import get_detector
         from perception.spatial_registry import spatial_registry
 
         det = get_detector()
-        terms = [d["term"] for d in (det.get_terms_in_view() if det else []) if d.get("term") and float(d.get("conf", 0)) >= UNNAMED_OBJECT_MIN_CONF]
-        if not terms:
+        dets = [d for d in (det.get_terms_in_view() if det else []) if d.get("term") and float(d.get("conf", 0)) >= UNNAMED_OBJECT_MIN_CONF]
+        if not dets:
             return ""
         now = time.time()
         said = getattr(agent, "_view_time_said", None)
         if said is None:
             said = agent._view_time_said = set()
-        views = [v for v in (spatial_registry.view_time(t, now) for t in terms) if v]
+        views = {v["term"]: v for v in (spatial_registry.view_time(d["term"], now) for d in dets) if v}
+        if not views:
+            return ""
 
-        kind, view, text = None, None, ""
         returns = [
             v
-            for v in views
+            for v in views.values()
             if v["away_s"] and v["away_s"] >= VIEW_AWAY_MIN_S and not v["away_spans_boot"] and (v["term"], v["visit_start"], "again") not in said
         ]
-        if returns:
-            view = max(returns, key=lambda v: v["away_s"])
-            kind = "again"
-            text = P("caption.view-again").format(term=view["term"], away=casual_time_string(view["away_s"] / 60))
-        else:
-            try:
-                from vision.gaze import get_glance_info
+        for v in returns:
+            said.add((v["term"], v["visit_start"], "again"))
 
-                gi = get_glance_info() or {}
-            except Exception:
-                gi = {}
-            ordered = sorted(views, key=lambda v: v["term"] != gi.get("label"))
-            for v in ordered:
-                crossed = [e for e in VIEW_HELD_EDGES_S if v["visit_s"] >= e and (v["term"], v["visit_start"], e) not in said]
-                if crossed:
-                    for e in crossed:
-                        said.add((v["term"], v["visit_start"], e))
-                    view, kind = v, "held"
-                    text = P("caption.view-held").format(term=v["term"], held=casual_time_string(v["visit_s"] / 60))
-                    break
+        def _centre_dist(d):
+            box, fw, fh = d.get("box"), d.get("fw"), d.get("fh")
+            if not box or not fw or not fh:
+                return 1.0
+            return abs((box[0] + box[2]) / 2.0 / fw - 0.5) + abs((box[1] + box[3]) / 2.0 / fh - 0.5)
+
+        try:
+            from vision.gaze import get_glance_info
+
+            chosen = (get_glance_info() or {}).get("label")
+        except Exception:
+            chosen = None
+        ranked = sorted((d for d in dets if d["term"] in views), key=lambda d: (d["term"] != chosen, _centre_dist(d)))
+        subject = views[ranked[0]["term"]] if ranked else None
+
+        kind, view, text = None, None, ""
+        if len(returns) >= VIEW_ROOM_RETURN_MIN:
+            kind, view = "room-again", max(returns, key=lambda v: v["away_s"])
+            text = P("caption.view-room-again").format(away=casual_time_string(sorted(r["away_s"] for r in returns)[len(returns) // 2] / 60))
+        elif subject and subject in returns:
+            kind, view = "again", subject
+            text = P("caption.view-again").format(term=subject["term"], away=casual_time_string(subject["away_s"] / 60))
+        elif subject:
+            crossed = [e for e in VIEW_HELD_EDGES_S if subject["visit_s"] >= e and (subject["term"], subject["visit_start"], e) not in said]
+            if crossed:
+                for e in crossed:
+                    said.add((subject["term"], subject["visit_start"], e))
+                kind, view = "held", subject
+                text = P("caption.view-held").format(term=subject["term"], held=casual_time_string(subject["visit_s"] / 60))
         if not view:
             return ""
-        said.add((view["term"], view["visit_start"], "again"))
-        if view.get("first_seen") and _first_seen_words(view["first_seen"], now) not in ("earlier today",):
+        if kind != "room-again" and view.get("first_seen") and _first_seen_words(view["first_seen"], now) != "earlier today":
             text += P("caption.view-first-seen").format(when=_first_seen_words(view["first_seen"], now))
+
+        spoken = CAPTION_VIEW_TIME and now - float(getattr(agent, "_view_time_last_ts", 0.0) or 0.0) >= VIEW_TIME_MIN_GAP_S
+        if spoken:
+            agent._view_time_last_ts = now
         try:
             from event_logging.event_logger import log_json_entry
             from event_logging.log_type import LogType
@@ -2013,15 +2037,16 @@ def get_view_time_line(agent) -> str:
                     "term": view["term"],
                     "visit_s": round(view["visit_s"]),
                     "away_s": round(view["away_s"]) if view["away_s"] else None,
+                    "returns": len(returns),
                     "first_seen": view["first_seen"],
-                    "in_caption": CAPTION_VIEW_TIME,
+                    "in_caption": spoken,
                     "text": text,
                 },
-                print_message=f"[⏳] {text}" + ("" if CAPTION_VIEW_TIME else " (logged only)"),
+                print_message=f"[⏳] {text}" + ("" if spoken else " (not spoken)"),
             )
         except Exception:
             pass
-        return text if CAPTION_VIEW_TIME else ""
+        return text if spoken else ""
     except Exception:
         return ""
 
@@ -2965,26 +2990,14 @@ def build_memory_mode_prompt(agent) -> tuple:
                 # model re-attached it to "days since I drew". An age at the
                 # store's own horizon isn't a fact about the thing — it's the
                 # edge of memory, and gets said as exactly that.
+                # Dec 18: the day in words ("earlier today", "on Tuesday", "at the
+                # end of November"). The old horizon phrase ("there since before
+                # you started keeping track") was vague, and after a reset it is
+                # false: every concept is born that day, and that is the fact.
                 since = ""
                 first = c.get("first_seen", 0)
                 if first:
-                    days = (_time.time() - first) / 86400.0
-                    horizon = False
-                    try:
-                        oldest = min((k.get("first_seen") or first) for k in get_semantic_memory().get_all_concepts())
-                        horizon = first - oldest < 2 * 86400.0
-                    except Exception:
-                        pass
-                    if horizon:
-                        since = ", there since before you started keeping track"
-                    elif days >= 45:
-                        since = ", first noticed months back"
-                    elif days >= 21:
-                        since = ", first noticed about a month ago"
-                    elif days >= 10:
-                        since = ", first noticed a couple of weeks ago"
-                    elif days >= 1.5:
-                        since = ", first noticed days ago"
+                    since = ", first noticed " + _first_seen_words(first, _time.time())
                 mem_text = f"the {label_l} — you've noticed it {how_often}{across}{since}"
                 is_real_memory = True
         except Exception:

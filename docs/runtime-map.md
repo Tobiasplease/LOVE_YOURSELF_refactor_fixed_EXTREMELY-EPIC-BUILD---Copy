@@ -58,6 +58,20 @@ each would be true can be read before it reaches the caption. With the switch on
 "A while's passed." stops. Test: `debug/test_view_time.py`. Still to come: company
 ("alone since…"), the want's age, the clock.
 
+Dec 18 evening, after the first logged run (26e3e246): **ON** (`CAPTION_VIEW_TIME=true`
+in the launcher). The run without it invented its own clock in digits from an empty
+cue ("15 seconds is a long time to just be looking at a bucket", then "21 minutes…
+24 minutes…"), which the stream and the reflections amplified. Redesigned before
+switching on: one subject (the chosen look, else the term nearest the centre — the
+detector now stores `fw`/`fh` with its boxes), "The {term} has been in view for
+{held}." (not "looking at": the wide lens keeps ten things in frame), at most one
+spoken line per `VIEW_TIME_MIN_GAP_S` (240), and `VIEW_ROOM_RETURN_MIN` (3) returns
+together become "Looking at the room again after {away} away." The memory beat no
+longer asks "has your sense of it changed?" (it scripted "I used to think… but now…"
+ten times in two hours; `memory.ask-real` is now "A thought or two about it, in your
+own words."), its age is the day in words ("first noticed earlier today"), and the
+stacked "A memory is surfacing…" system line is gone.
+
 ## LIVE CHANGE Dec 8 2026 — the numeral gate covers the name slot
 
 Tests: `debug/test_invented_numerals.py`. Artist, after a week's running:

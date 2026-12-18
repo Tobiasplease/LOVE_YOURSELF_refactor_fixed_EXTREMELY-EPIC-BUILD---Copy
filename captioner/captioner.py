@@ -2392,10 +2392,10 @@ class Captioner(MemoryMixin):
                         from utils.inference import query_model
 
                         memory_prompt, caption_mode = build_memory_mode_prompt(self)
-                        memory_system = (
-                            get_monologue_system_prompt("introspective", agent=self)
-                            + " A memory is surfacing. Think about something you remember — past tense, framed as memory."
-                        )
+                        # Dec 18: the stacked instruction ("A memory is surfacing. Think
+                        # about something you remember — past tense…") is gone; the
+                        # user turn's "From before, not now:" already marks it as past.
+                        memory_system = get_monologue_system_prompt("introspective", agent=self)
                         # ON THE LIVE PATH since Aug 2. This fired every ~4 min
                         # through _call_ollama — no stream, no seam, no react,
                         # and an old `prior_assistant_turn` mini-stream instead

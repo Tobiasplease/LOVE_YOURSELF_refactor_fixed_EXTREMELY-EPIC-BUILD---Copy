@@ -580,11 +580,18 @@ FRAGMENTS = {
         "placeholders": ["term", "away"],
     },
     "caption.view-held": {
-        "title": "Time — how long one look has lasted (perception)",
-        "text": "You have been looking at the {term} for {held}.",
-        "note": "Dec 18. Fires once when one visit to a term crosses an edge in VIEW_HELD_EDGES_S (2, 5, 10, 20, 40 minutes, then hours). An edge is an event, not a counter: the Oct 18 ablation removed lines that ticked on every call about how long nothing had happened. Prefers the term the machine chose to look at. Wording is the artist's to finalize.",
+        "title": "Time — how long a thing has been in view (perception)",
+        "text": "The {term} has been in view for {held}.",
+        "note": "Dec 18 evening: 'You have been looking at the coffee mug for twenty minutes' was not literally true — the wide lens keeps ten things in frame while the head drifts — so the line says 'in view'. One subject only (the chosen look, else the term nearest the centre). Dec 18. Fires once when one visit to a term crosses an edge in VIEW_HELD_EDGES_S (2, 5, 10, 20, 40 minutes, then hours). An edge is an event, not a counter: the Oct 18 ablation removed lines that ticked on every call about how long nothing had happened. Prefers the term the machine chose to look at. Wording is the artist's to finalize.",
         "used_by": ["caption"],
         "placeholders": ["term", "held"],
+    },
+    "caption.view-room-again": {
+        "title": "Time — the room in view again after time away (perception)",
+        "text": "Looking at the room again after {away} away.",
+        "note": "Dec 18. When VIEW_ROOM_RETURN_MIN or more terms start a new visit together (the first logged hour: ten returns within five minutes as the head came up from a drawing), one line about the room instead of one per object. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["away"],
     },
     "caption.view-first-seen": {
         "title": "Time — when a thing was first seen (perception)",
@@ -817,8 +824,8 @@ FRAGMENTS = {
     },
     "memory.ask-real": {
         "title": "Memory question (real concept)",
-        "text": "\nThat's something you keep coming back to. What do you make of it now — has your sense of it changed? A thought or two, in your own words.",
-        "note": "Re-express, don't replay (north-star): a NEUTRAL fact about a recurring object is surfaced and the model re-voices the remembering. The old path quoted a stored caption verbatim and re-poisoned the register.",
+        "text": "\nA thought or two about it, in your own words.",
+        "note": "REWORDED Dec 18: 'What do you make of it now — has your sense of it changed?' asked for change every four minutes, and a two-hour-old machine answered 'I used to think of that desk as… but now…' ten times. Change has to come from time actually passing (artist's standing ruling), not be requested. Re-express, don't replay (north-star): a NEUTRAL fact about a recurring object is surfaced and the model re-voices the remembering. The old path quoted a stored caption verbatim and re-poisoned the register.",
         "used_by": ["memory"],
     },
     "memory.ask-place": {

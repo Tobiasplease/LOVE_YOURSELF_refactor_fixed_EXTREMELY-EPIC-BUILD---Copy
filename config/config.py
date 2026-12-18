@@ -202,6 +202,14 @@ CAPTION_VIEW_TIME = os.getenv("CAPTION_VIEW_TIME", "false").lower() in ("true", 
 VIEW_VISIT_GAP_S = float(os.getenv("VIEW_VISIT_GAP_S", 45))  # detector passes run every 4 s, up to 30 s while the head moves
 VIEW_AWAY_MIN_S = float(os.getenv("VIEW_AWAY_MIN_S", 300))
 VIEW_HELD_EDGES_S = [float(x) for x in os.getenv("VIEW_HELD_EDGES_S", "120,300,600,1200,2400,3600,7200").split(",")]
+# Dec 18, first logged hour: 110 events in 105 minutes, because the wide lens
+# keeps ten objects in frame while the head drifts and each crossed its own
+# edges; and the ten returns all landed in five minutes, when the head came up
+# from a drawing. Now one subject (the chosen look, else the term nearest the
+# centre), at most one line per VIEW_TIME_MIN_GAP_S, and VIEW_ROOM_RETURN_MIN
+# simultaneous returns are one line about the room.
+VIEW_TIME_MIN_GAP_S = float(os.getenv("VIEW_TIME_MIN_GAP_S", 240))
+VIEW_ROOM_RETURN_MIN = int(os.getenv("VIEW_ROOM_RETURN_MIN", 3))
 
 OPEN_VOCAB_PROMOTION_ENABLED = True
 OPEN_VOCAB_PROMOTE_WINDOW = 300  # rolling window, in accepted captions

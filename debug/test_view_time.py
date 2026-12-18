@@ -14,6 +14,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["CAPTION_VIEW_TIME"] = "true"
+os.environ["VIEW_TIME_MIN_GAP_S"] = "0"
 
 SCRATCH_STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "view_time_test.json")
 if os.path.exists(SCRATCH_STATE):
@@ -36,9 +37,16 @@ sr.spatial_registry = reg
 IN_VIEW = []
 
 
+CENTRE = {}  # term -> box centre x as a fraction of the frame
+
+
 class FakeDetector:
     def get_terms_in_view(self):
-        return [{"term": t, "conf": 0.8} for t in IN_VIEW]
+        out = []
+        for t in IN_VIEW:
+            x = CENTRE.get(t, 0.5) * 1280
+            out.append({"term": t, "conf": 0.8, "box": (x - 20, 340, x + 20, 380), "fw": 1280, "fh": 720})
+        return out
 
 
 ovd.get_detector = lambda: FakeDetector()
@@ -74,7 +82,7 @@ def main():
     see("wooden chair")
     check("first sight says nothing", prompts.get_view_time_line(agent), "")
     advance(125, "wooden chair")
-    check("two minutes on one thing", prompts.get_view_time_line(agent), "You have been looking at the wooden chair for a few minutes.")
+    check("two minutes on one thing", prompts.get_view_time_line(agent), "The wooden chair has been in view for a few minutes.")
     check("an edge is said once", prompts.get_view_time_line(agent), "")
 
     advance(30, "curtain")  # the chair is out of view
@@ -104,6 +112,40 @@ def main():
     see("curtain")
     reg.entries["curtain"]["prev_visit_end"] = sr._BOOT_TS - 100
     check("a gap across a restart is not a return", prompts.get_view_time_line(agent).startswith("Looking at the curtain"), False)
+
+    # one subject: of two things in view, the one nearer the centre
+    CENTRE.update({"wooden chair": 0.9, "curtain": 0.5})
+    IN_VIEW[:] = []
+    CLOCK[0] += 900
+    see("wooden chair", "curtain")
+    prompts.get_view_time_line(agent)  # both return; fewer than three is not the room
+    advance(130, "wooden chair", "curtain")
+    check("the subject is the term nearest the centre", prompts.get_view_time_line(agent), "The curtain has been in view for a few minutes.")
+    CENTRE.clear()
+
+    # three or more returning together are one line about the room
+    IN_VIEW[:] = []
+    CLOCK[0] += 1200
+    see("bucket", "lamp", "shelf")
+    IN_VIEW[:] = []
+    CLOCK[0] += 1200
+    see("bucket", "lamp", "shelf")
+    check("several returns at once are the room", prompts.get_view_time_line(agent), "Looking at the room again after about twenty minutes away.")
+
+    # at most one spoken line per gap
+    from config import config as _cfg
+
+    _cfg.VIEW_TIME_MIN_GAP_S = 1800
+    agent2 = Agent()
+    see("ladder")
+    advance(125, "ladder")
+    first = prompts.get_view_time_line(agent2)
+    IN_VIEW[:] = []
+    CLOCK[0] += 600
+    see("ladder")
+    check("a second line inside the gap is logged, not spoken", (bool(first), prompts.get_view_time_line(agent2)), (True, ""))
+    check("and it was logged", LOGGED[-1].get("in_caption"), False)
+    _cfg.VIEW_TIME_MIN_GAP_S = 0
 
     check("every fired line was logged", all(e.get("action") == "view_time" for e in LOGGED) and len(LOGGED) >= 3, True)
     for when in (0, 1, 3, 9, 25):
