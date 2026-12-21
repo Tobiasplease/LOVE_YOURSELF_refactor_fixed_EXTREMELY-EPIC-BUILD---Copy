@@ -49,6 +49,34 @@ Seen in the same run, untouched: the drawing fired five minutes after boot
 with reason "startup" and no want; mood sat at its floor (0.25) for the whole
 drawing; three captions in a row opened "Three days." off the wake-up line.
 
+## LIVE CHANGE Dec 21 2026 (night) — the eye stops before it looks (gaze rework stages 0-1)
+
+Design and evidence: `docs/gaze-rework-dec21.md`. Switch: `GAZE_SETTLED_CLIPS`
+(on in `start_impostor.sh`, off by default in config).
+
+- **Hold.** When a caption comes due, `Captioner._eye_before_cycle` calls
+  `vision.gaze.hold()`. The head stops where it is: `_update_gaze` returns
+  early while held, so no drift, glance, aware tracking or search steers it.
+  Drawing lock and the startup sequence still come first. The hold is released
+  in `_eye_after_cycle` when `_process_frame` returns, or after
+  `GAZE_HOLD_MAX_S` (45 s) if nothing releases it.
+- **Settled clip.** The cycle waits until the commanded pose has been quiet for
+  `GAZE_SETTLE_QUIET_S` (0.3 s), adds `GAZE_POSE_LAG_S` (0.5 s) for the picture
+  to catch up, then waits for `VIDEO_NATIVE_FRAMES` frames taken after that
+  (`frame_buffer.get_since`), up to `GAZE_SETTLE_MAX_WAIT_S` (4 s) in all.
+  `_assess_scene` reads those frames, so the clip is a contiguous run from one
+  pose. The still for the cycle is the newest frame after the stop. Cost: about
+  2.5 s per caption at the buffer's 2 frames a second.
+- **Lag-corrected tags.** `machine.py` tags each buffered frame with
+  `gaze.pose_at(now - GAZE_POSE_LAG_S)` instead of the pose just commanded.
+- **Stage 0 log, always on:** action `eye_cycle` per look — `moved_deg` (how
+  far the commanded pose travelled between the start of the look and the
+  words coming back), `held`, `waited_s`, `clip_frames`, and `sharp` (variance
+  of the Laplacian per clip frame, now stored on every buffered frame).
+- **Not done:** the registry's degrees-per-pixel (stored positions would need
+  migrating), and everything from stage 2 on. The old movers still choose
+  where the head goes between looks. Test: `python debug/test_gaze_hold.py`.
+
 ## LIVE CHANGE Dec 21 2026 (evening) — single marks in the stream; the memory beat fires once
 
 - **`Captioner._stream_push` stores single marks.** Runs of `?`/`!` collapse to

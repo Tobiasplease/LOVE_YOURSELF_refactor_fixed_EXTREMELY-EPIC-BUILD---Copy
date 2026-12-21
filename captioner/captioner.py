@@ -669,6 +669,81 @@ class Captioner(MemoryMixin):
             # Store reactivity data with the frame for processing
             self.snapshot_queue.append((frame.copy(), person_present, reactivity_data))
 
+    def _eye_before_cycle(self):
+        """Gaze rework stages 0-1 (Dec 21). Notes where the head is as a look
+        begins. With GAZE_SETTLED_CLIPS the head is asked to stop, and this
+        waits until it has stopped, the picture has caught up, and enough
+        frames have been taken since for a clip. Returns a frame taken after
+        the stop (or None to keep the one in hand)."""
+        self._eye_settled_at = None
+        self._eye_cycle = None
+        try:
+            from config import config as _cfg
+            from vision import gaze as _gaze
+
+            t0 = time.time()
+            start = _gaze.pose_at(t0)
+            self._eye_cycle = {"t0": t0, "pan0": start[0], "tilt0": start[1], "held": False}
+            if not _cfg.GAZE_SETTLED_CLIPS:
+                return None
+            _gaze.hold(_cfg.GAZE_HOLD_MAX_S)
+            self._eye_cycle["held"] = True
+            deadline = t0 + _cfg.GAZE_SETTLE_MAX_WAIT_S
+            while time.time() < deadline and _gaze.settled_for() < _cfg.GAZE_SETTLE_QUIET_S:
+                time.sleep(0.05)
+            stopped = _gaze.settled_for() >= _cfg.GAZE_SETTLE_QUIET_S
+            settled_at = time.time() - _gaze.settled_for() + _cfg.GAZE_POSE_LAG_S if stopped else time.time()
+            from captioner.frame_buffer import frame_buffer
+            from config.config import VIDEO_NATIVE_FRAMES
+
+            while time.time() < deadline and len(frame_buffer.get_since(settled_at, VIDEO_NATIVE_FRAMES)) < VIDEO_NATIVE_FRAMES:
+                time.sleep(0.05)
+            got = frame_buffer.get_since(settled_at, VIDEO_NATIVE_FRAMES)
+            self._eye_settled_at = settled_at if len(got) >= 2 else None
+            self._eye_cycle.update(
+                stopped=stopped,
+                waited_s=round(time.time() - t0, 2),
+                clip_frames=len(got),
+                sharp=[round(f["detection"].get("sharp", 0.0), 1) for f in got],
+            )
+            if self.snapshot_queue:
+                return self.snapshot_queue[-1][0]
+        except Exception as e:
+            print(f"[👁️] settle before the look failed: {e}")
+        return None
+
+    def _eye_after_cycle(self) -> None:
+        """Release the head and log how far it travelled while the look and
+        its words were in flight (stage 0: the number the rework is judged by)."""
+        cyc, self._eye_cycle = getattr(self, "_eye_cycle", None), None
+        self._eye_settled_at = None
+        try:
+            from vision import gaze as _gaze
+
+            if cyc is None:
+                return
+            now = time.time()
+            if cyc.get("held"):
+                _gaze.release_hold()
+            if now - cyc["t0"] < 1.0:
+                return  # no call was made this cycle
+            pan, tilt = _gaze.pose_at(now)
+            entry = {
+                "message": "Eye across a look",
+                "action": "eye_cycle",
+                "held": bool(cyc.get("held")),
+                "duration_s": round(now - cyc["t0"], 1),
+                "moved_deg": round(abs(pan - cyc["pan0"]) + abs(tilt - cyc["tilt0"]), 1),
+                "pan": round(pan, 1),
+                "tilt": round(tilt, 1),
+            }
+            for key in ("stopped", "waited_s", "clip_frames", "sharp"):
+                if key in cyc:
+                    entry[key] = cyc[key]
+            log_json_entry(LogType.DEBUG, entry)
+        except Exception:
+            pass
+
     def _caption_worker(self):
         # Add startup delay to ensure main loop has time to start and populate snapshot_queue
         time.sleep(3.0)  # 3 second startup delay
@@ -681,7 +756,10 @@ class Captioner(MemoryMixin):
                     if self._is_currently_drawing():
                         self._process_drawing_introspection(reactivity_data, frame=frame)
                     else:
-                        self._process_frame(frame, reactivity_data, person_present)
+                        try:
+                            self._process_frame(frame, reactivity_data, person_present)
+                        finally:
+                            self._eye_after_cycle()
                 except Exception as exc:
                     log_json_entry(
                         LogType.ERROR,
@@ -865,7 +943,11 @@ class Captioner(MemoryMixin):
         try:
             from captioner.frame_buffer import frame_buffer
 
-            info["recent_meta"] = frame_buffer.get_recent_with_metadata(seconds=10, max_frames=6)
+            _since = getattr(self, "_eye_settled_at", None)
+            if _since:
+                info["recent_meta"] = frame_buffer.get_since(_since, max_frames=6)
+            if not info["recent_meta"]:
+                info["recent_meta"] = frame_buffer.get_recent_with_metadata(seconds=10, max_frames=6)
         except Exception:
             pass
 
@@ -2293,6 +2375,10 @@ class Captioner(MemoryMixin):
         now = time.time()
         if now - self.last_caption_time < self._current_caption_interval(now):
             return
+        fresh = self._eye_before_cycle()
+        if fresh is not None:
+            frame = fresh
+            now = time.time()
         # Function-scope init: the shared post-processing (observe at the end)
         # reads this, but only SOME branches assign it — the memory-mode branch
         # crashed every ~4 min cycle with UnboundLocalError (recurring since

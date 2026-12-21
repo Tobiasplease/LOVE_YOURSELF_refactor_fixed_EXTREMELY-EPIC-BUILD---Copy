@@ -2,6 +2,7 @@ import math
 import random
 import threading
 import time
+from collections import deque
 
 import numpy as np
 
@@ -51,6 +52,59 @@ aware_break_target_tilt = 110
 drawing_target_x = 90  # Target position for drawing mode
 drawing_target_y = 90  # Target position for drawing mode
 drawing_transition_active = False  # Flag for smooth transition to/from drawing position
+
+# === HOLD FOR A LOOK (Dec 21, gaze rework stage 1) ===
+# The captioner asks the head to stop before it cuts a clip and releases it
+# when the words are back. While held, nothing else steers: no drift, no
+# glance, no tracking. Drawing lock and the startup sequence still outrank it.
+_hold_until = 0.0
+_hold_pan = 90.0
+_hold_tilt = 90.0
+_last_motion_ts = 0.0  # last time the commanded pose changed by more than a hair
+_pose_history = deque(maxlen=240)  # (t, pan, tilt) as commanded
+
+
+def hold(max_s: float = 45.0) -> None:
+    """Stop where the head is and stay until release_hold() or max_s."""
+    global _hold_until, _hold_pan, _hold_tilt
+    if _hold_until <= time.time():
+        _hold_pan, _hold_tilt = physics_state.pan, physics_state.tilt
+    _hold_until = time.time() + max_s
+
+
+def release_hold() -> None:
+    global _hold_until
+    _hold_until = 0.0
+
+
+def is_held() -> bool:
+    return _hold_until > time.time()
+
+
+def settled_for() -> float:
+    """Seconds since the commanded pose last moved."""
+    return time.time() - _last_motion_ts
+
+
+def pose_at(t: float) -> tuple:
+    """The commanded (pan, tilt) at time t, from the recent history; the
+    current pose when t is outside it."""
+    best = None
+    for ts, pan, tilt in reversed(_pose_history):
+        best = (pan, tilt)
+        if ts <= t:
+            break
+    return best if best is not None else (physics_state.pan, physics_state.tilt)
+
+
+def _note_pose(now: float) -> None:
+    global _last_motion_ts
+    if _pose_history:
+        _, lp, lt = _pose_history[-1]
+        if abs(servo_x - lp) + abs(servo_y - lt) > 0.05:
+            _last_motion_ts = now
+    _pose_history.append((now, float(servo_x), float(servo_y)))
+
 
 # === ORGANIC MOVEMENT DECOUPLING ===
 # Independent timing and curves for pan/tilt
@@ -931,6 +985,13 @@ def update_organic_movement(now):
 
 
 def update_gaze(frame, face_box, current_emotion_state="calm_observant", yolo_person_detected=False, person_direction=None, person_bbox=None):
+    """Steer the head one step and record where it was told to be."""
+    result = _update_gaze(frame, face_box, current_emotion_state, yolo_person_detected, person_direction, person_bbox)
+    _note_pose(time.time())
+    return result
+
+
+def _update_gaze(frame, face_box, current_emotion_state="calm_observant", yolo_person_detected=False, person_direction=None, person_bbox=None):
     """
     Update gaze position based on face detection, YOLO detection, and emotional state.
     Uses spring-damper physics for organic movement with emotional modulation.
@@ -994,6 +1055,16 @@ def update_gaze(frame, face_box, current_emotion_state="calm_observant", yolo_pe
         physics_state.pan_velocity = 0.0
         physics_state.tilt_velocity = 0.0
         print("[👁️] Drawing transition complete - resuming normal gaze")
+
+    if _hold_until > now:
+        physics_state.pan_target = _hold_pan
+        physics_state.tilt_target = _hold_tilt
+        pan, tilt = update_physics_step(dt, is_tracking=False, is_still=True)
+        servo_x = pan
+        servo_y = tilt
+        if face_box is not None:
+            last_seen_time = now
+        return face_box is not None, int(servo_x + 0.5), int(servo_y + 0.5)
 
     h, w = frame.shape[:2]
     person_present = face_box is not None

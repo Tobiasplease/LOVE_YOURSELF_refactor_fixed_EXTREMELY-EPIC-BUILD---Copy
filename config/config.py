@@ -82,6 +82,18 @@ VIDEO_NATIVE_ALWAYS = os.getenv("VIDEO_NATIVE_ALWAYS", "true").lower() in ("true
 VIDEO_NATIVE_FRAMES = int(os.getenv("VIDEO_NATIVE_FRAMES", 4))
 VIDEO_NATIVE_FPS = float(os.getenv("VIDEO_NATIVE_FPS", 4.0))
 VIDEO_NATIVE_SCALE = os.getenv("VIDEO_NATIVE_SCALE", "960:540")
+
+# Gaze rework stage 1 (Dec 21, docs/gaze-rework-dec21.md): the eye stops
+# before it looks. When a caption comes due the head holds where it is, the
+# clip is cut only from frames taken after it has settled, and the hold lasts
+# until the words are back — so a caption is about the view the head is still
+# on. Frame pose tags are read GAZE_POSE_LAG_S in the past, since the picture
+# follows the command about that late (debug/eye_motion_probe.py, Dec 18).
+GAZE_SETTLED_CLIPS = os.getenv("GAZE_SETTLED_CLIPS", "false").lower() in ("true", "1", "yes")
+GAZE_POSE_LAG_S = float(os.getenv("GAZE_POSE_LAG_S", 0.5))
+GAZE_SETTLE_QUIET_S = float(os.getenv("GAZE_SETTLE_QUIET_S", 0.3))  # no commanded motion for this long counts as stopped
+GAZE_SETTLE_MAX_WAIT_S = float(os.getenv("GAZE_SETTLE_MAX_WAIT_S", 4.0))  # give up waiting and cut from what there is
+GAZE_HOLD_MAX_S = float(os.getenv("GAZE_HOLD_MAX_S", 45.0))  # a hold nobody released ends by itself
 # Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
 # the frames before the server pairs them into super-frames; CRF 16 at
 # "veryfast" keeps the detail for a few ms more. Defaults are the old encode.

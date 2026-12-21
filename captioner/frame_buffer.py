@@ -68,6 +68,9 @@ class FrameBuffer:
         self._last_frame_gray = small
 
         det = dict(detection or {})
+        # How sharp the frame is (variance of the Laplacian): motion blur
+        # flattens it. Logged per clip so blurred clips can be counted.
+        det["sharp"] = float(cv2.Laplacian(small, cv2.CV_64F).var())
 
         # Ego-compensated scene motion: optical flow estimates the camera's
         # own movement between pushes and undoes it; what still changes is
@@ -124,6 +127,13 @@ class FrameBuffer:
             recent = selected
 
         return recent
+
+    def get_since(self, since: float, max_frames: int = 6) -> List[dict]:
+        """The newest frames pushed at or after `since`, in order — a
+        contiguous run, no picking by difference."""
+        with self._lock:
+            run = [(ts, jpg, diff, det) for ts, jpg, diff, det in self._buffer if ts >= since]
+        return [{"timestamp": ts, "jpeg": jpg, "diff_score": diff, "detection": det} for ts, jpg, diff, det in run[-max_frames:]]
 
     def get_recent(self, seconds: float = 10.0, max_frames: int = 20) -> List[bytes]:
         """Get the most recent frames spanning `seconds`, up to `max_frames`.

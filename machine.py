@@ -1548,6 +1548,13 @@ try:
             from vision.gaze import physics_state as _gaze_phys
 
             _cam_pan, _cam_tilt = _gaze_phys.pan, _gaze_phys.tilt
+            from config import config as _gz_cfg
+
+            if _gz_cfg.GAZE_SETTLED_CLIPS:
+                # the picture shows where the head was told to be a moment ago
+                from vision.gaze import pose_at as _pose_at
+
+                _cam_pan, _cam_tilt = _pose_at(time.time() - _gz_cfg.GAZE_POSE_LAG_S)
         except Exception:
             _cam_pan, _cam_tilt = None, None
 
