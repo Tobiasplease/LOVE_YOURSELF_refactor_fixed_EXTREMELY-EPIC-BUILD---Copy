@@ -397,7 +397,11 @@ def main():
     ap.add_argument("--run", help="run id prefix; default = run with most captions")
     ap.add_argument("--since", help="YYYY-MM-DD")
     ap.add_argument("--all-months", action="store_true", help="per-month lexical range trend")
+    ap.add_argument("--log-dir", help="read another log folder, e.g. clone/state (the lean mind)")
     args = ap.parse_args()
+    if args.log_dir:
+        global LOG_DIR
+        LOG_DIR = os.path.abspath(args.log_dir)
 
     caps, calls = load(since=args.since, run=args.run)
     if not caps:

@@ -335,7 +335,8 @@ class OpenVocabDetectorThread(threading.Thread):
             terms_now = {d["term"] for d in detections}
             with self.lock:
                 self._detections = [
-                    {**d, "pan": pan, "tilt": tilt, "time": now, "settled": calm, "novel": d["term"] not in self._prev_pass_terms} for d in detections
+                    {**d, "pan": pan, "tilt": tilt, "time": now, "settled": calm, "novel": d["term"] not in self._prev_pass_terms, "fw": frame.shape[1], "fh": frame.shape[0]}
+                    for d in detections
                 ]
                 self._detection_time = now
                 self._detection_pan, self._detection_tilt = pan, tilt

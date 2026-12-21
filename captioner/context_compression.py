@@ -588,7 +588,15 @@ class ContextCompressionEngine:
 
             if response and isinstance(response, str):
                 cleaned = response.strip().strip('"').strip()
-                if 20 < len(cleaned) <= 400 and not cleaned.startswith(("[", "{")) and _journal_entry_clean(cleaned):
+                # Dec 8: the journal was the one ungated store, and it is the one
+                # read back at every boot ("From my diary, last time"). The Dec 1
+                # outbreak ("Just... 77.") lived on through it for a week.
+                if (
+                    20 < len(cleaned) <= 400
+                    and not cleaned.startswith(("[", "{"))
+                    and _journal_entry_clean(cleaned)
+                    and not refuse(cleaned, "journal")
+                ):
                     import datetime
 
                     entry = {
@@ -844,7 +852,10 @@ class ContextCompressionEngine:
                     held_line = P("distill.held-line").format(held=_held)
             except Exception:
                 held_line = ""
-            prompt = P("distill.user").format(reflection_text=reflection_text[:1500], became_line=became_line, held_line=held_line)
+            want_line = "" if prior_want else P("distill.want-line")
+            prompt = P("distill.user").format(
+                reflection_text=reflection_text[:1500], want_line=want_line, became_line=became_line, held_line=held_line
+            )
             response = query_model(
                 prompt=prompt,
                 model=model,
@@ -857,6 +868,10 @@ class ContextCompressionEngine:
                 return None
             changed = []
             trait, belief, want, kernel, became, name, lore, question, no_longer, resolved, thread = self._parse_distillation(response)
+            if want and refuse(want, "want"):
+                want = ""
+            if belief and refuse(belief, "belief"):
+                belief = ""
             if resolved and prior_want:
                 # Sep 5 (agency round): a want closes through whatever it was
                 # about — thought through, or let go — in the machine's words.
@@ -899,6 +914,8 @@ class ContextCompressionEngine:
                     )
                 except Exception:
                     pass
+            if prior_want and not resolved:
+                want = became if became and not refuse(became, "want") else prior_want  # a standing want only changes by becoming another one
             if no_longer:
                 # Sep 5: the turn path — a held fact the machine says no longer holds
                 try:

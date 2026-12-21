@@ -203,7 +203,7 @@ b._last_view_verdict = "changed"
 line = build_situational_line(b)
 check(
     "expectation check after settle uses the referee verdict",
-    "You expected still pointing down; the view there has changed since you last looked." in line,
+    "You expected still pointing down. Something there is different from when you last looked, a minute ago." in line,
     line,
 )
 check("checked once", "You expected" not in build_situational_line(b))

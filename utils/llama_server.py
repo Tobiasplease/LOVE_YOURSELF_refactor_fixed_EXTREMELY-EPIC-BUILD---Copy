@@ -99,6 +99,93 @@ def _forward_sampler_options(payload: dict, options: dict) -> None:
             payload[k] = options[k]
 
 
+
+# Dec 8: drift, wander and memory speak into the same stream and, with the
+# prefill, continued the stream log verbatim — all three of the day's exact
+# copies came from them. With thinking on they look first and reply fresh too.
+_CAPTION_TYPES = ("caption", "caption_reroute", "drift_turn", "wander_hop", "memory")
+
+
+def _apply_caption_thinking(messages: list, payload: dict, prefill: str, prompt_type: str) -> str:
+    """CAPTION_THINKING (Dec 8): a short look before speaking. The clone, in
+    assistant mode, scrutinised ("a figure that strongly resembles a corpse or
+    a very realistic dummy"); the voice glances and takes a mannequin for a
+    person. Thinking lets it look carefully where nobody reads, then answer in
+    its own voice — one call, one picture. The budget is a hard cap: when it
+    runs out the server closes the thinking block and the reply begins.
+
+    The server refuses an assistant prefill with thinking on, so the seam is
+    folded back into the stream as an ordinary past thought and the reply
+    starts fresh. Returns the prefill the response should be cleaned against
+    (none, once folded)."""
+    from config import config as _c
+
+    if prompt_type not in _CAPTION_TYPES or not getattr(_c, "CAPTION_THINKING", False):
+        return prefill
+    if prompt_type not in getattr(_c, "CAPTION_THINKING_TYPES", _CAPTION_TYPES):
+        return prefill
+    if messages and messages[-1].get("role") == "assistant":
+        # Only up to its last whole sentence: a seam cut mid-word at the token
+        # cap ("…which way it po") was completed as the next reply's opening
+        # ("ints.") — four "points." openings in one run (Dec 8).
+        seam = _trim_to_sentence(messages.pop().get("content") or "").rstrip()
+        if seam and not seam.endswith((".", "!", "?", "…", '"', "”")):
+            seam += "…"
+        prev = next((m for m in reversed(messages[:-1]) if m.get("role") == "assistant"), None)
+        if prev is not None and isinstance(prev.get("content"), str):
+            prev["content"] = (prev["content"].rstrip() + " " + seam).strip()
+        elif seam.strip():
+            messages.insert(len(messages) - 1, {"role": "assistant", "content": seam})
+    budget = int(getattr(_c, "CAPTION_THINKING_BUDGET", 200))
+    payload["chat_template_kwargs"] = {"enable_thinking": True}
+    payload["reasoning_budget_tokens"] = budget
+    # Dec 8: cut off mid-sentence, the thinking spilled into the reply ("Let me
+    # re-look. In frame 1 (the first image)…", a literal "</thinking>"). This
+    # line ends the hidden thought cleanly before the server closes it; it is
+    # in the reasoning, never in the voice.
+    payload["reasoning_budget_message"] = str(getattr(_c, "CAPTION_THINKING_BUDGET_MESSAGE", " That's enough looking."))
+    payload["max_tokens"] = int(payload.get("max_tokens", 110)) + budget
+    payload["_caption_thinking"] = True
+    return ""
+
+
+_ENDS = (".", "!", "?", "…", '"', "”", "'", "’", ")")
+_STRAY_THINK_TAG = re.compile(r"</?think(?:ing)?>\s*", re.I)
+
+
+def _settle_thinking_reply(payload: dict, text: str) -> str:
+    """A thinking-mode reply that ran into its cap ends on its last whole
+    sentence (Dec 8). The captioner scales the reply budget down to 14 tokens
+    on some beats; after the thinking, that cut a fresh sentence at nine words
+    ("Oh. Right. There's no paper on that desk anyway,") and the next call
+    completed the fragment. Trimmed, the short beat stays short and whole
+    ("Oh. Right."). A reply with no sentence end at all trails off instead."""
+    if not payload.get("_caption_thinking"):
+        return text
+    t = _STRAY_THINK_TAG.sub("", text or "").strip()
+    if not t or t.endswith(_ENDS):
+        return t
+    cut = max(t.rfind(". "), t.rfind("! "), t.rfind("? "), t.rfind("… "), t.rfind(".\n"), t.rfind("?\n"), t.rfind("!\n"))
+    return t[: cut + 1] if cut > 0 else t + "…"
+
+
+def _log_thinking(payload: dict, reasoning: str, response: str, data: Optional[dict] = None) -> None:
+    """The look nobody reads, kept where the artist can (event_log/caption_thinking.jsonl)."""
+    if not payload.get("_caption_thinking"):
+        return
+    try:
+        import os as _os
+
+        with open(_os.path.join(MOOD_SNAPSHOT_FOLDER, "caption_thinking.jsonl"), "a") as fh:
+            row = {"ts": time.time(), "reasoning": reasoning, "response": response, "max_tokens": payload.get("max_tokens")}
+            if data:
+                row["finish"] = (data.get("choices") or [{}])[0].get("finish_reason")
+                row["usage"] = data.get("usage")
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
 _server_process = None
 
 # Wedge watchdog (July 30): the 27B server can hang mid-generation while
@@ -918,6 +1005,8 @@ def query_llama_server(
         payload["temperature"] = 0.1
         payload["top_p"] = 0.8
 
+    prefill = _apply_caption_thinking(messages, payload, prefill, prompt_type)
+    reasoning_text = ""
     endpoint = f"{LLAMA_SERVER_URL}/v1/chat/completions"
 
     # THE GATE. Realtime calls skip rather than queue: a caption waiting behind
@@ -951,6 +1040,7 @@ def query_llama_server(
                     chunk = json.loads(line_str)
                     delta = chunk.get("choices", [{}])[0].get("delta", {})
                     content = delta.get("content") or ""
+                    reasoning_text += delta.get("reasoning_content") or ""
                     response_text += content
                 except json.JSONDecodeError:
                     continue
@@ -963,8 +1053,13 @@ def query_llama_server(
             data = response.json()
             _pt, _ct = _usage_tokens(data)
             response_text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+            reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
 
         response_text = _clean_continuation(response_text, prefill)
+
+        response_text = _settle_thinking_reply(payload, response_text)
+
+        _log_thinking(payload, reasoning_text, response_text, locals().get("data"))
 
         _dump_frame(messages, prompt_type, response_text, log_dir)
         log_llm_call(
@@ -1042,7 +1137,12 @@ def _encode_clip(frames: List[bytes], fps: float, scale: str) -> bytes:
         cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", str(fps), "-i", "-"]
         if scale:
             cmd += ["-vf", f"scale={scale}"]
-        cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
+        from config.config import VIDEO_CLIP_CRF, VIDEO_CLIP_PRESET
+
+        cmd += ["-c:v", "libx264", "-preset", VIDEO_CLIP_PRESET]
+        if VIDEO_CLIP_CRF:
+            cmd += ["-crf", str(VIDEO_CLIP_CRF)]
+        cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
         subprocess.run(cmd, input=b"".join(frames), check=True, timeout=20, capture_output=True)
         with open(out, "rb") as f:
             return f.read()
@@ -1051,6 +1151,23 @@ def _encode_clip(frames: List[bytes], fps: float, scale: str) -> bytes:
             _os.unlink(out)
         except OSError:
             pass
+
+
+def _dump_last_caption(payload: dict, reply: str) -> None:
+    """The exact request the last caption sent (media replaced by a marker), overwritten each turn: event_log/last_caption.json."""
+    try:
+        messages = []
+        for m in payload.get("messages", []):
+            content = m.get("content")
+            if isinstance(content, list):
+                content = [c if c.get("type") == "text" else {"type": c.get("type"), "omitted": True} for c in content]
+            messages.append({"role": m.get("role"), "content": content})
+        dump = {k: v for k, v in payload.items() if k != "messages"}
+        dump.update({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "messages": messages, "reply": reply})
+        with open(os.path.join(MOOD_SNAPSHOT_FOLDER, "last_caption.json"), "w") as fh:
+            json.dump(dump, fh, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def _query_native_video(
@@ -1132,12 +1249,18 @@ def _query_native_video(
             payload["repeat_penalty"] = options["repeat_penalty"]
         _forward_sampler_options(payload, options)
     _vt0 = time.time()
+    prefill = _apply_caption_thinking(messages, payload, prefill, "caption")
+    reasoning_text = ""
     endpoint = f"{LLAMA_SERVER_URL}/v1/chat/completions"
     response = requests.post(endpoint, json=payload, timeout=timeout)
     response.raise_for_status()
     data = response.json()
     _pt, _ct = _usage_tokens(data)
     response_text = _clean_continuation(data.get("choices", [{}])[0].get("message", {}).get("content", ""), prefill)
+    reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
+    response_text = _settle_thinking_reply(payload, response_text)
+    _dump_last_caption(payload, response_text)
+    _log_thinking(payload, reasoning_text, response_text, data)
     _usage = data.get("usage", {}) or {}
     print(
         f"[VIDEO native] {len(frames)} frames → {len(clip) // 1024} KB clip, prompt {_usage.get('prompt_tokens', '?')} tok"
@@ -1232,6 +1355,8 @@ def _query_multi_image(
         _forward_sampler_options(payload, options)
 
     _vt0 = time.time()
+    prefill = _apply_caption_thinking(messages, payload, prefill, "caption")
+    reasoning_text = ""
     endpoint = f"{LLAMA_SERVER_URL}/v1/chat/completions"
 
     progress_bar = None
@@ -1253,6 +1378,7 @@ def _query_multi_image(
                 chunk = json.loads(line_str)
                 delta = chunk.get("choices", [{}])[0].get("delta", {})
                 content = delta.get("content") or ""
+                reasoning_text += delta.get("reasoning_content") or ""
                 response_text += content
             except json.JSONDecodeError:
                 continue
@@ -1263,8 +1389,13 @@ def _query_multi_image(
         data = response.json()
         _pt, _ct = _usage_tokens(data)
         response_text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
 
     response_text = _clean_continuation(response_text, prefill)
+
+    response_text = _settle_thinking_reply(payload, response_text)
+
+    _log_thinking(payload, reasoning_text, response_text)
 
     if _cache_log_on():
         _frac = f"{100.0 * _ct / _pt:.0f}%" if (_pt and _ct is not None) else "?"
@@ -1383,6 +1514,8 @@ def _query_superframe(
         payload["temperature"] = 0.9
 
     _vt0 = time.time()
+    prefill = _apply_caption_thinking(messages, payload, prefill, "caption")
+    reasoning_text = ""
     endpoint = f"{LLAMA_SERVER_URL}/v1/chat/completions"
 
     print(f"[SUPERFRAME] {video_input.num_source_frames} frames, grid_thw={video_input.grid_thw}, {len(video_input.super_frames)} super-frames")
@@ -1406,6 +1539,7 @@ def _query_superframe(
                 chunk = json.loads(line_str)
                 delta = chunk.get("choices", [{}])[0].get("delta", {})
                 content = delta.get("content") or ""
+                reasoning_text += delta.get("reasoning_content") or ""
                 response_text += content
             except json.JSONDecodeError:
                 continue
@@ -1416,8 +1550,13 @@ def _query_superframe(
         data = response.json()
         _pt, _ct = _usage_tokens(data)
         response_text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
 
     response_text = _clean_continuation(response_text, prefill)
+
+    response_text = _settle_thinking_reply(payload, response_text)
+
+    _log_thinking(payload, reasoning_text, response_text)
 
     log_llm_call(
         prompt=prompt,

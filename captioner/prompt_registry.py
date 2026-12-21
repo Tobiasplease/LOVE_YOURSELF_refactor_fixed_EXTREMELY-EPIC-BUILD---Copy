@@ -462,23 +462,23 @@ FRAGMENTS = {
         "placeholders": ["direction", "duration"],
     },
     "caption.view-as-was": {
-        "title": "Body — just turned, view unchanged (standing)",
-        "text": "You've just turned {direction}; the view here is as it was when you last looked.",
-        "note": "Sep 11. For the first HEAD_TURN_VERDICT_S after a turn the pose-view referee's verdict for the new view rides as the fact (the hundredth look and the first look must be different input). Yields to caption.expect-check when that fired this call. Wording is the artist's to finalize.",
+        "title": "Body — just turned, and how long since it last looked here",
+        "text": "You've just turned {direction}. You last looked here {away} ago.",
+        "note": "REWORDED Dec 18 (artist: 'the view there is as it was' is purple and vague; Dec 11 ruling: sameness is inferred, never stated). Says only what was measured: the turn, and how long since this direction was last compared (pose referee away_s); the picture is the machine's to compare. Only past 2 minutes, past VIEW_AWAY_MIN_S in a quiet stretch. Sep 11. For the first HEAD_TURN_VERDICT_S after a turn the pose-view referee's verdict for the new view rides as the fact (the hundredth look and the first look must be different input). Yields to caption.expect-check when that fired this call. Wording is the artist's to finalize.",
         "used_by": ["caption", "caption_reroute", "memory", "drift_turn", "wander_hop"],
-        "placeholders": ["direction"],
+        "placeholders": ["direction", "away"],
     },
     "caption.view-changed": {
         "title": "Body — just turned, view changed (standing)",
-        "text": "You've just turned {direction}; the view here has changed since you last looked.",
-        "note": "Sep 11. Referee verdict 'changed' (world-verified, WORLD_VIEW_DIFF_THRESHOLD). Same yielding rule as caption.view-as-was.",
+        "text": "You've just turned {direction}. Something here is different from when you last looked, {away} ago.",
+        "note": "REWORDED Dec 18 (literal, with the time since the last look). Sep 11. Referee verdict 'changed' (world-verified, WORLD_VIEW_DIFF_THRESHOLD). Same yielding rule as caption.view-as-was.",
         "used_by": ["caption", "caption_reroute", "memory", "drift_turn", "wander_hop"],
-        "placeholders": ["direction"],
+        "placeholders": ["direction", "away"],
     },
     "caption.view-new": {
-        "title": "Body — just turned, never looked here (standing)",
-        "text": "You've just turned {direction}; you hadn't looked this way before.",
-        "note": "Sep 11. Referee verdict 'baselined'/'new' — a first look this session (references are perceptual and start fresh at boot). Same yielding rule as caption.view-as-was.",
+        "title": "Body — just turned",
+        "text": "You've just turned {direction}.",
+        "note": "REWORDED Dec 18: 'you hadn't looked this way before' was false most of the time — references are per session, capped at WORLD_POSE_MAX_REFS cells and re-baselined after WORLD_POSE_REF_MAX_AGE_S, so 'baselined' only means no comparison was possible. Also used after an unchanged look shorter than two minutes. Sep 11. Referee verdict 'baselined'/'new' — a first look this session (references are perceptual and start fresh at boot). Same yielding rule as caption.view-as-was.",
         "used_by": ["caption", "caption_reroute", "memory", "drift_turn", "wander_hop"],
         "placeholders": ["direction"],
     },
@@ -571,6 +571,48 @@ FRAGMENTS = {
         "note": "Dec 1 (docs/perception-to-voice-dec1.md): the open-vocab detector's names reached only the preview overlay, so the perception loop ran voice -> vocabulary -> detector -> gaze and never back — the detector could confirm what the monologue had already said and could introduce nothing. Offered every UNNAMED_OBJECT_EVERY_N cycles: the strongest term in view, above UNNAMED_OBJECT_MIN_CONF, whose words are absent from the recent stream, per-term cooldown. Code-attested like caption.since-empty and the absence line — the pass is fresh and the gaze has not turned away. DELIBERATELY bare: the novelty lives in the selection, and any wording that points at the not-having-said-it ('you haven't mentioned') invites compliance and turns the line into an inventory. Wording is the artist's to finalize.",
         "used_by": ["caption"],
         "placeholders": ["label"],
+    },
+    "caption.view-again": {
+        "title": "Time — looking at a thing again after time away (perception)",
+        "text": "Looking at the {term} again after {away} away.",
+        "note": "Dec 18 (artist: time passing is change; a thing seen after an hour away is a different thing to see). Fires once per visit, when a term in view starts a new visit after at least VIEW_AWAY_MIN_S out of view (spatial registry visits, detector-attested). Never across a restart. Literal on purpose (artist, Dec 18: 'Back on the curtain' is too vague; clarity serves small models and starves the purple register). Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["term", "away"],
+    },
+    "caption.view-held": {
+        "title": "Time — how long a thing has been in view (perception)",
+        "text": "The {term} has been in view for {held}.",
+        "note": "Dec 18 evening: 'You have been looking at the coffee mug for twenty minutes' was not literally true — the wide lens keeps ten things in frame while the head drifts — so the line says 'in view'. One subject only (the chosen look, else the term nearest the centre). Dec 18. Fires once when one visit to a term crosses an edge in VIEW_HELD_EDGES_S (2, 5, 10, 20, 40 minutes, then hours). An edge is an event, not a counter: the Oct 18 ablation removed lines that ticked on every call about how long nothing had happened. Prefers the term the machine chose to look at. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["term", "held"],
+    },
+    "caption.view-room-again": {
+        "title": "Time — the room in view again after time away (perception)",
+        "text": "Looking at the room again after {away} away.",
+        "note": "Dec 18. When VIEW_ROOM_RETURN_MIN or more terms start a new visit together (the first logged hour: ten returns within five minutes as the head came up from a drawing), one line about the room instead of one per object. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["away"],
+    },
+    "caption.view-first-seen": {
+        "title": "Time — when a thing was first seen (perception)",
+        "text": " You first saw it {when}.",
+        "note": "Dec 18. Appended to the two view lines above when the term was first seen on an earlier day (registry first_seen, which survives memory wipes). Dates in words, never digits. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["when"],
+    },
+    "caption.expect-last-looked": {
+        "title": "Expectation check — how long since it last looked there",
+        "text": " You last looked there {away} ago.",
+        "note": "Dec 18. Outcome of caption.expect-check when the referee compared and found no difference, or its reference had expired: only the time since the last look (over two minutes), never sameness. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["away"],
+    },
+    "caption.expect-different": {
+        "title": "Expectation check — something there is different",
+        "text": " Something there is different from when you last looked, {away} ago.",
+        "note": "Dec 18. Outcome of caption.expect-check on the referee's 'changed' verdict. Wording is the artist's to finalize.",
+        "used_by": ["caption"],
+        "placeholders": ["away"],
     },
     "caption.lore-arc": {
         "title": "Thread line — what the thought used to be",
@@ -669,8 +711,8 @@ FRAGMENTS = {
     },
     "caption.expect-check": {
         "title": "Expectation check — was it as you thought",
-        "text": "You expected {expect}; {outcome}.",
-        "note": "Sep 5 (agency round): once the chosen view has settled (DECIDE_SETTLE_S), the pose referee's verdict at the new gaze becomes the outcome — 'the view there is as it was' / 'the view there has changed since you last looked' / 'you hadn't looked there before'. Structural and attested; whether the expectation held is the machine's to judge. Surprise becomes an internal event even in a still room.",
+        "text": "You expected {expect}.{outcome}",
+        "note": "REWORDED Dec 18: the outcome is now literal and may be empty (caption.expect-last-looked / caption.expect-different); 'the view there is as it was' stated sameness (Dec 11 ruling) and 'you hadn't looked there before' was usually false. The picture answers the expectation; the machine compares. Sep 5 (agency round): once the chosen view has settled (DECIDE_SETTLE_S), the pose referee's verdict at the new gaze becomes the outcome — 'the view there is as it was' / 'the view there has changed since you last looked' / 'you hadn't looked there before'. Structural and attested; whether the expectation held is the machine's to judge. Surprise becomes an internal event even in a still room.",
         "used_by": ["caption", "caption_blind"],
         "placeholders": ["expect", "outcome"],
     },
@@ -771,8 +813,10 @@ FRAGMENTS = {
     },
     "memory.fallback-place": {
         "title": "Memory fallback (no concept)",
-        "text": "this place — you've been here before",
+        "text": "this room, which you first saw {when}",
+        "note": "REWORDED Dec 18: 'this place — you've been here before' was vague, and on a fresh machine it claimed a past. {when} is the day of the first boot in words (lifetime_state first_boot). Wording is the artist's to finalize.",
         "used_by": ["memory"],
+        "placeholders": ["when"],
     },
     "memory.thread-wrap": {
         "title": "Current-thread wrapper",
@@ -782,8 +826,8 @@ FRAGMENTS = {
     },
     "memory.ask-real": {
         "title": "Memory question (real concept)",
-        "text": "\nThat's something you keep coming back to. What do you make of it now — has your sense of it changed? A thought or two, in your own words.",
-        "note": "Re-express, don't replay (north-star): a NEUTRAL fact about a recurring object is surfaced and the model re-voices the remembering. The old path quoted a stored caption verbatim and re-poisoned the register.",
+        "text": "\nA thought or two about it, in your own words.",
+        "note": "REWORDED Dec 18: 'What do you make of it now — has your sense of it changed?' asked for change every four minutes, and a two-hour-old machine answered 'I used to think of that desk as… but now…' ten times. Change has to come from time actually passing (artist's standing ruling), not be requested. Re-express, don't replay (north-star): a NEUTRAL fact about a recurring object is surfaced and the model re-voices the remembering. The old path quoted a stored caption verbatim and re-poisoned the register.",
         "used_by": ["memory"],
     },
     "memory.ask-place": {
@@ -854,6 +898,23 @@ FRAGMENTS = {
         "note": "The recall block is the same remembered material the blind seed saw (last thought / want / diary) so the checking is real, not rhetorical.",
         "used_by": ["awakening"],
         "placeholders": ["seed", "recall"],
+    },
+    "awakening.arrival-system-first": {
+        "title": "Arrival look — system, first time online",
+        "text": (
+            "You are a drawing machine attached to a table. You have just come online for the first time. "
+            "Your eyes have only now opened on the room. This is what you think as you take it in — "
+            "everyday words, first person. A few sentences, half-formed is fine."
+        ),
+        "note": "Dec 18. A true first awakening (nothing remembered) used the return variant: 'You went dark a moment ago… a mind checking its memory against what is actually there… what is as you remember it'. The first clean run answered 'I remember the clutter… My memory says this room is mine, empty, waiting.' Literal, no memory implied. Wording is the artist's to finalize.",
+        "used_by": ["awakening"],
+    },
+    "awakening.arrival-ask-first": {
+        "title": "Arrival look — the ask, first time online",
+        "text": 'Before looking, you thought: "{seed}"\n\nNow you are looking at this room for the first time. You have no memory of it. Take it in whole, and notice whether anyone is here.',
+        "note": "Dec 18. See awakening.arrival-system-first.",
+        "used_by": ["awakening"],
+        "placeholders": ["seed"],
     },
     "awakening.first": {
         "title": "First awakening (empty memory)",
@@ -1013,7 +1074,7 @@ FRAGMENTS = {
             "Pull out what's worth keeping — plainly, in your own words, or 'none' for a line with nothing genuine:\n"
             "TRAIT — only if the reflection itself says something plain about what you do: that, in your own words — else 'none'.\n"
             "BELIEF — one plain thing you've come to think is true about this place or yourself.\n"
-            "WANT — one plain thing you want (if any).\n"
+            "{want_line}"
             "{became_line}"
             "KERNEL — the reflection's one load-bearing sentence, kept plain, in your own words.\n"
             "NAME — if in this reflection you called yourself by a name, that name — or 'none'.\n"
@@ -1025,7 +1086,13 @@ FRAGMENTS = {
         ),
         "note": "IDENTITY ENGINE (Reflect → Become). No example sentence — any concrete example gets aped verbatim and becomes the shape of every future persona ('I keep returning to X' was locked in for weeks). B3 (Aug 31): the 'or want to draw' nudge is GONE — wants are anything the reflection finds; the drawing trigger only listens for shapes it can serve. {became_line} is distill.became-line when a prior want stands, else empty. NAME + UNDERSTANDING (Sep 3 evening, re-entry round — feedback_lore_vs_facts): HARVEST slots only — they collect what the reflection already did, never invite invention ('or none' most days). The slot was born 'LORE — a story you're telling yourself' and REWORDED the same evening (artist: the core is deepening understanding of the world and itself, not making up stories per se — a story-shaped slot forced every developing thought through a fiction die; the parser accepts both labels). NAME → the identity name slot + ledger history; UNDERSTANDING → a thread (match-or-extend). Threads are not world-state: they re-enter with attribution + tense only (no genre labels) and never touch concepts/events/compression.",
         "used_by": ["reflection_distill"],
-        "placeholders": ["reflection_text", "became_line", "held_line"],
+        "placeholders": ["reflection_text", "want_line", "became_line", "held_line"],
+    },
+    "distill.want-line": {
+        "title": "Distillation WANT slot",
+        "text": "WANT — something you want that could actually happen, or that you could find out. Start with \"I want\".\n",
+        "note": "Dec 11: only asked when no want stands. A standing want changes through BECAME or ends through RESOLVED; asking for a fresh WANT every reflection replaced the old one every ~20 min (11 of 16 on Dec 8-9), so no want ever aged. 'Could actually happen, or that you could find out' asks for a want the room can answer; the old 'one plain thing you want' gave self-corrections ('To stop narrating absence').",
+        "used_by": ["reflection_distill"],
     },
     "distill.held-line": {
         "title": "Distillation — what you have held (turn path)",
@@ -1037,8 +1104,9 @@ FRAGMENTS = {
     "distill.became-line": {
         "title": "Distillation BECAME slot (B3)",
         "text": (
-            "BECAME — you had been wanting: \"{prior_want}\". What has that turned into, in a few plain words — or 'none' if it stands unchanged.\n"
-            "RESOLVED — if that want has been answered, met, thought through, or let go, say how in a few plain words — or 'none'.\n"
+            "BECAME — you have been wanting: \"{prior_want}\". If that has turned into a different want, the new one, starting with \"I want\" — or 'none' if it stands.\n"
+            "RESOLVED — only if something actually happened that answered that want, or you gave up on it: say what — or 'none'. "
+            "Thinking about it doesn't count.\n"
         ),
         "note": "B3 outcome slot: what-the-want-became, in the machine's own words. Only injected when a prior want exists. The answer closes the old ledger entry when the want changes; preference, aversion, fear are the machine's to name, never ours.",
         "used_by": ["reflection_distill"],

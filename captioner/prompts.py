@@ -148,7 +148,7 @@ def get_monologue_system_prompt(mode: str, emotional_state: str = "calm", agent=
         try:
             from config.config import FELT_FRAME_ENABLED
 
-            if FELT_FRAME_ENABLED:
+            if FELT_FRAME_ENABLED and getattr(config, "CAPTION_FELT_WORDS", True):
                 from captioner.context_compression import context_compressor as _cc
 
                 _felt = (_cc.get_felt_state() or "").strip()
@@ -169,7 +169,7 @@ def get_monologue_system_prompt(mode: str, emotional_state: str = "calm", agent=
     # elicits invented critics, which the distiller then re-confirms off the
     # machine's own echo. Introspective/awakening beats always carry it;
     # other modes see it every IDENTITY_EVERY_N_CAPTIONS.
-    if not detox and _identity_due(agent, mode):
+    if not detox and getattr(config, "CAPTION_IDENTITY_LINES", True) and _identity_due(agent, mode):
         try:
             # Sep 8: no standing self-description (see monologue.self-wrap note).
             # Identity enters as material for reasoning: a dated conclusion
@@ -888,6 +888,27 @@ def get_unchanged_line(agent) -> str:
         return ""
 
 
+def _quiet_subtraction(agent) -> bool:
+    """QUIET_SUBTRACTION (Dec 8, north-star P6): when nothing is happening, the
+    turn stops restating the eyes, the paper and the furniture, so what else is
+    on the page has room. Live moments get all of it back."""
+    return bool(getattr(config, "QUIET_SUBTRACTION", False)) and not bool(getattr(agent, "_salience_hot", False))
+
+
+def _view_verdict_line(direction: str, verdict, away_s) -> str:
+    """What the pose referee measured after a turn, literally (Dec 18): the
+    turn, and either how long since this direction was last looked at or that
+    something here is different. Never sameness (Dec 11), never 'before'."""
+    away = casual_time_string(away_s / 60) if away_s and away_s >= 120 else "a minute"
+    if verdict == "changed":
+        return P("caption.view-changed").format(direction=direction, away=away)
+    if verdict in ("unchanged", "rebaselined") and away_s and away_s >= 120:
+        return P("caption.view-as-was").format(direction=direction, away=away)
+    if verdict in ("unchanged", "rebaselined", "baselined", "new"):
+        return P("caption.view-new").format(direction=direction)
+    return ""
+
+
 def _head_line_from(agent, pan: float, tilt: float, direction: str, verdict, now: float) -> str:
     """Pure core of get_head_line (testable without the gaze hardware).
 
@@ -910,15 +931,28 @@ def _head_line_from(agent, pan: float, tilt: float, direction: str, verdict, now
             _note("look")
     held_s = now - hold["since"]
     direction = (direction or "ahead").replace("looking ", "").replace("straight ", "")
+    # QUIET SUBTRACTION (Dec 8): in a quiet stretch the eyes are not news. Only
+    # a view that changed, or one never seen, is said; "you're looking right"
+    # and "as it was when you last looked" rode every caption and the voice
+    # narrated its own gaze ("Right side it is then." "Up. Right up.").
+    away_s = getattr(agent, "_last_view_away_s", None)
+    if _quiet_subtraction(agent):
+        if held_s > HEAD_TURN_VERDICT_S:
+            return ""
+        from config.config import VIEW_AWAY_MIN_S
+
+        if verdict in ("unchanged", "rebaselined") and not (away_s and away_s >= VIEW_AWAY_MIN_S):
+            return ""
+        return _view_verdict_line(direction, verdict, away_s)
     if held_s >= HEAD_STANDING_AFTER_S and bool(getattr(config, "CAPTION_DURATION_LINES", False)):
         return P("caption.looking-for").format(direction=direction, duration=felt_duration(held_s))
     if held_s > HEAD_TURN_VERDICT_S or now - float(getattr(agent, "_expect_checked_at", 0.0) or 0.0) < 5.0:
         if bool(getattr(config, "CAPTION_DIRECTION_LINE", True)) and now - float(getattr(agent, "_expect_checked_at", 0.0) or 0.0) >= 5.0:
             return P("caption.looking-plain").format(direction=direction)
         return ""
-    frag = {"unchanged": "caption.view-as-was", "changed": "caption.view-changed", "baselined": "caption.view-new", "new": "caption.view-new"}.get(verdict)
-    if frag:
-        return P(frag).format(direction=direction)
+    line = _view_verdict_line(direction, verdict, away_s)
+    if line:
+        return line
     # Oct 19 supply fix: no verdict to give, so state the bare direction rather
     # than leaving a vacuum the machine fills with an invented angle.
     if bool(getattr(config, "CAPTION_DIRECTION_LINE", True)):
@@ -1423,7 +1457,7 @@ def build_reflection_loop_prompt(question: str, data: dict) -> str:
         # come" invites an honest reading of the record either way.
         parts.append(
             question + " Read your record above with that in mind. What actually happened in this stretch, and what did you keep "
-            "circling? Where did you assume something the record doesn't show? What did you ask, and did any answer ever "
+            "circling? What did you ask, and did any answer ever "
             "come? Then write plainly where you stand now — the next page of the story you're in, not a re-telling of the last one."
         )
     else:
@@ -1892,6 +1926,139 @@ def pass_cue_text(at_ts: float = None) -> str:
     return P("caption.pass-cue")
 
 
+def _first_seen_words(ts: float, now: float) -> str:
+    """A day in words: 'yesterday', 'on Tuesday', 'last week', 'at the end of November'."""
+    import datetime as _dt
+
+    then, today = _dt.date.fromtimestamp(ts), _dt.date.fromtimestamp(now)
+    days = (today - then).days
+    if days <= 0:
+        return "earlier today"
+    if days == 1:
+        return "yesterday"
+    if days < 7:
+        return "on " + then.strftime("%A")
+    if days < 14:
+        return "last week"
+    part = "early in" if then.day <= 10 else "in the middle of" if then.day <= 20 else "at the end of"
+    return f"{part} {then.strftime('%B')}"
+
+
+def get_view_time_line(agent) -> str:
+    """Time attached to what is in view (Dec 18 — the artist's standing ruling
+    that time passing is change: a thing seen for a minute, for ten minutes and
+    after months are three different things to see).
+
+    One subject: what the machine chose to look at, else the term nearest the
+    centre of the frame. Events, each said once: the subject (or, when
+    VIEW_ROOM_RETURN_MIN terms return together, the room) is in view again
+    after VIEW_AWAY_MIN_S, or the subject's visit crosses a held edge. At most
+    one line per VIEW_TIME_MIN_GAP_S. Always logged, so the distribution can be
+    read whether or not CAPTION_VIEW_TIME lets it into the caption."""
+    try:
+        from config.config import (
+            CAPTION_VIEW_TIME,
+            UNNAMED_OBJECT_MIN_CONF,
+            VIEW_AWAY_MIN_S,
+            VIEW_HELD_EDGES_S,
+            VIEW_ROOM_RETURN_MIN,
+            VIEW_TIME_MIN_GAP_S,
+        )
+        from perception.open_vocab_detector import get_detector
+        from perception.spatial_registry import spatial_registry
+
+        now = time.time()
+        # Dec 18: a line counts as said only once a caption that carried it is
+        # admitted to the stream (captioner, _view_time_confirm); a cue thrown
+        # away by a repeat reroute offers the same line again for a while.
+        pending = getattr(agent, "_view_time_pending", None)
+        if pending and CAPTION_VIEW_TIME:
+            if now - pending["ts"] <= 120:
+                return pending["text"]
+            agent._view_time_pending = None
+        det = get_detector()
+        dets = [d for d in (det.get_terms_in_view() if det else []) if d.get("term") and float(d.get("conf", 0)) >= UNNAMED_OBJECT_MIN_CONF]
+        if not dets:
+            return ""
+        said = getattr(agent, "_view_time_said", None)
+        if said is None:
+            said = agent._view_time_said = set()
+        views = {v["term"]: v for v in (spatial_registry.view_time(d["term"], now) for d in dets) if v}
+        if not views:
+            return ""
+
+        returns = [
+            v
+            for v in views.values()
+            if v["away_s"] and v["away_s"] >= VIEW_AWAY_MIN_S and not v["away_spans_boot"] and (v["term"], v["visit_start"], "again") not in said
+        ]
+        for v in returns:
+            said.add((v["term"], v["visit_start"], "again"))
+
+        def _centre_dist(d):
+            box, fw, fh = d.get("box"), d.get("fw"), d.get("fh")
+            if not box or not fw or not fh:
+                return 1.0
+            return abs((box[0] + box[2]) / 2.0 / fw - 0.5) + abs((box[1] + box[3]) / 2.0 / fh - 0.5)
+
+        try:
+            from vision.gaze import get_glance_info
+
+            chosen = (get_glance_info() or {}).get("label")
+        except Exception:
+            chosen = None
+        ranked = sorted((d for d in dets if d["term"] in views), key=lambda d: (d["term"] != chosen, _centre_dist(d)))
+        subject = views[ranked[0]["term"]] if ranked else None
+
+        kind, view, text = None, None, ""
+        if len(returns) >= VIEW_ROOM_RETURN_MIN:
+            kind, view = "room-again", max(returns, key=lambda v: v["away_s"])
+            text = P("caption.view-room-again").format(away=casual_time_string(sorted(r["away_s"] for r in returns)[len(returns) // 2] / 60))
+        elif subject and subject in returns:
+            kind, view = "again", subject
+            text = P("caption.view-again").format(term=subject["term"], away=casual_time_string(subject["away_s"] / 60))
+        elif subject:
+            crossed = [e for e in VIEW_HELD_EDGES_S if subject["visit_s"] >= e and (subject["term"], subject["visit_start"], e) not in said]
+            if crossed:
+                for e in crossed:
+                    said.add((subject["term"], subject["visit_start"], e))
+                kind, view = "held", subject
+                text = P("caption.view-held").format(term=subject["term"], held=casual_time_string(subject["visit_s"] / 60))
+        if not view:
+            return ""
+        if kind != "room-again" and view.get("first_seen") and _first_seen_words(view["first_seen"], now) != "earlier today":
+            text += P("caption.view-first-seen").format(when=_first_seen_words(view["first_seen"], now))
+
+        spoken = CAPTION_VIEW_TIME and now - float(getattr(agent, "_view_time_last_ts", 0.0) or 0.0) >= VIEW_TIME_MIN_GAP_S
+        if spoken:
+            agent._view_time_pending = {"text": text, "ts": now}
+        try:
+            from event_logging.event_logger import log_json_entry
+            from event_logging.log_type import LogType
+
+            log_json_entry(
+                LogType.DEBUG,
+                {
+                    "message": "View time",
+                    "action": "view_time",
+                    "kind": kind,
+                    "term": view["term"],
+                    "visit_s": round(view["visit_s"]),
+                    "away_s": round(view["away_s"]) if view["away_s"] else None,
+                    "returns": len(returns),
+                    "first_seen": view["first_seen"],
+                    "in_caption": spoken,
+                    "text": text,
+                },
+                print_message=f"[⏳] {text}" + ("" if spoken else " (not spoken)"),
+            )
+        except Exception:
+            pass
+        return text if spoken else ""
+    except Exception:
+        return ""
+
+
 def get_unnamed_object_line(agent) -> str:
     """One thing in view that the recent monologue has not named (Dec 1 —
     docs/perception-to-voice-dec1.md).
@@ -2023,12 +2190,14 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
             cur["checked"] = True
             agent._expect_checked_at = _time.time()  # Sep 11: get_head_line yields to this line
             verdict = getattr(agent, "_last_view_verdict", None)
-            outcome = {
-                "unchanged": "the view there is as it was",
-                "changed": "the view there has changed since you last looked",
-                "baselined": "you hadn't looked there before",
-                "new": "you hadn't looked there before",
-            }.get(verdict, "you hadn't looked there before")
+            away_s = getattr(agent, "_last_view_away_s", None)
+            away = casual_time_string(away_s / 60) if away_s and away_s >= 120 else "a minute"
+            if verdict == "changed":
+                outcome = P("caption.expect-different").format(away=away)
+            elif verdict in ("unchanged", "rebaselined") and away_s and away_s >= 120:
+                outcome = P("caption.expect-last-looked").format(away=away)
+            else:
+                outcome = ""
             if cur.get("expect"):
                 parts.append(P("caption.expect-check").format(expect=cur["expect"].rstrip("."), outcome=outcome))
                 try:
@@ -2067,6 +2236,14 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
     except Exception:
         pass
 
+    # Dec 18: time attached to what is in view. Computed (and logged) every
+    # call so a return is never silently consumed; it yields to anything louder.
+    agent._cue_view_line = None
+    view_line = get_view_time_line(agent)
+    if view_line and not parts:
+        parts.append(view_line)
+        agent._cue_view_line = view_line
+
     # Dec 1: and the other direction — something in view it has not named.
     # Only when nothing louder is already in this line; a new name is the
     # quietest fact here and must never displace a person or a change.
@@ -2081,7 +2258,8 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
     last_drift = getattr(agent, "_last_time_drift", None)
     if last_drift is None:
         agent._last_time_drift = now
-    elif now - last_drift > 300 and not parts:
+    elif now - last_drift > 300 and not parts and not bool(getattr(config, "CAPTION_VIEW_TIME", False)):
+        # vague, unattested filler (prompt inventory C12); the view-time line replaces it
         parts.append("A while's passed.")
         agent._last_time_drift = now
 
@@ -2779,9 +2957,13 @@ def determine_prompt_mode(gaze_state: str, gaze_direction: str, person_present: 
 def build_memory_mode_prompt(agent) -> tuple:
     """Build memory mode prompt: pull actual caption text from long-term memory.
 
+    Dec 18: a memory cue carries no view-time line, so a reroute here must not
+    confirm one (captioner._view_time_confirm reads _cue_view_line).
+
     Returns:
         tuple: (prompt_str, mode) - prompt and "memory" mode
     """
+    agent._cue_view_line = None
     try:
         # Ledger remembering (north-star: re-express, don't replay): surface a
         # NEUTRAL fact about a recurring object — what it is, when first noticed,
@@ -2822,33 +3004,36 @@ def build_memory_mode_prompt(agent) -> tuple:
                 # model re-attached it to "days since I drew". An age at the
                 # store's own horizon isn't a fact about the thing — it's the
                 # edge of memory, and gets said as exactly that.
+                # Dec 18: the day in words ("earlier today", "on Tuesday", "at the
+                # end of November"). The old horizon phrase ("there since before
+                # you started keeping track") was vague, and after a reset it is
+                # false: every concept is born that day, and that is the fact.
                 since = ""
                 first = c.get("first_seen", 0)
                 if first:
-                    days = (_time.time() - first) / 86400.0
-                    horizon = False
-                    try:
-                        oldest = min((k.get("first_seen") or first) for k in get_semantic_memory().get_all_concepts())
-                        horizon = first - oldest < 2 * 86400.0
-                    except Exception:
-                        pass
-                    if horizon:
-                        since = ", there since before you started keeping track"
-                    elif days >= 45:
-                        since = ", first noticed months back"
-                    elif days >= 21:
-                        since = ", first noticed about a month ago"
-                    elif days >= 10:
-                        since = ", first noticed a couple of weeks ago"
-                    elif days >= 1.5:
-                        since = ", first noticed days ago"
+                    since = ", first noticed " + _first_seen_words(first, _time.time())
                 mem_text = f"the {label_l} — you've noticed it {how_often}{across}{since}"
                 is_real_memory = True
         except Exception:
             pass
 
         if not mem_text:
-            mem_text = P("memory.fallback-place")
+            # Dec 18: was "this place — you've been here before", said to a
+            # machine fifteen minutes old. The fact is when it first saw the room.
+            when = "earlier today"
+            try:
+                import json as _json
+                import os as _os
+
+                from config.config import MOOD_SNAPSHOT_FOLDER
+
+                with open(_os.path.join(MOOD_SNAPSHOT_FOLDER, "lifetime_state.json")) as _f:
+                    _first = float(_json.load(_f).get("first_boot") or 0)
+                if _first:
+                    when = _first_seen_words(_first, _time.time())
+            except Exception:
+                pass
+            mem_text = P("memory.fallback-place").format(when=when)
 
         # Get recent caption thread (max 2 recent captions)
         thread = build_caption_thread(agent, max_captions=2)
@@ -3051,7 +3236,7 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
     # ("scattered dust, pale floorboards" → "the dust on the floorboards
     # settles", the unearned-ephemera awakening). A standing list the model
     # has just seen is memory; recited every call it becomes the scene.
-    if not detox and not live:
+    if not detox and not live and not _quiet_subtraction(agent):
         try:
             from captioner.context_compression import context_compressor
 
@@ -3081,6 +3266,7 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
             ("lore", get_lore_line),
             ("question", get_question_line),
         ]
+        sources = [s for s in sources if s[0] in getattr(config, "CAPTION_MEMORY_SOURCES", [])]
         rr = int(getattr(agent, "_memory_surface_rr", 0) or 0)
         n_src = len(sources)
         for name, fn in sources[rr % n_src :] + sources[: rr % n_src]:
@@ -3104,15 +3290,21 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
             from config.config import PAPER_STATE_TTL_S
 
             if _sm.last_paper_check_ts and (time.time() - _sm.last_paper_check_ts) < PAPER_STATE_TTL_S:
-                if _sm.paper_state == "no_paper":
-                    prompt_parts.append(P("caption.no-paper"))
-                elif _sm.paper_state == "drawn_paper":
-                    prompt_parts.append(P("caption.paper-drawn"))
+                _frag = {"no_paper": "caption.no-paper", "drawn_paper": "caption.paper-drawn"}.get(_sm.paper_state)
+                if _frag:
+                    # Quiet subtraction: said when it changes, then every
+                    # QUIET_PAPER_EVERY_N quiet captions — not every call
+                    # (Dec 8: four of fourteen captions opened "No paper…").
+                    _n = getattr(agent, "_paper_said_n", 0)
+                    if not _quiet_subtraction(agent) or _frag != getattr(agent, "_paper_said_last", None) or _n % int(getattr(config, "QUIET_PAPER_EVERY_N", 8)) == 0:
+                        prompt_parts.append(P(_frag))
+                        agent._paper_said_last = _frag
+                    agent._paper_said_n = _n + 1
     except Exception:
         pass
 
     # 5. FELT STATE (once, natural language)
-    if not detox:
+    if not detox and getattr(config, "CAPTION_FELT_WORDS", True):
         try:
             from captioner.context_compression import context_compressor
 
@@ -3136,7 +3328,7 @@ def build_simple_caption_prompt(agent, last_caption: Optional[str] = None, perso
     # 3.8 evening the machine's desire drove two draw attempts while its
     # monologue saw the want in 2 of 53 captions). Offset from the identity
     # dose (%6==0) so the interior lines don't stack on one call.
-    if not detox and not live:
+    if not detox and not live and getattr(config, "CAPTION_DESIRE_LINE", False):
         try:
             from captioner.context_compression import context_compressor
             from config.config import DESIRE_REDOSE_EVERY_N

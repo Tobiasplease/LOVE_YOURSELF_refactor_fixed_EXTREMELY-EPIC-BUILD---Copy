@@ -82,6 +82,11 @@ VIDEO_NATIVE_ALWAYS = os.getenv("VIDEO_NATIVE_ALWAYS", "true").lower() in ("true
 VIDEO_NATIVE_FRAMES = int(os.getenv("VIDEO_NATIVE_FRAMES", 4))
 VIDEO_NATIVE_FPS = float(os.getenv("VIDEO_NATIVE_FPS", 4.0))
 VIDEO_NATIVE_SCALE = os.getenv("VIDEO_NATIVE_SCALE", "960:540")
+# Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
+# the frames before the server pairs them into super-frames; CRF 16 at
+# "veryfast" keeps the detail for a few ms more. Defaults are the old encode.
+VIDEO_CLIP_PRESET = os.getenv("VIDEO_CLIP_PRESET", "ultrafast")
+VIDEO_CLIP_CRF = os.getenv("VIDEO_CLIP_CRF", "")
 MOTION_THRESHOLD = float(os.getenv("MOTION_THRESHOLD", "0.015"))  # frame diff below this = static, use a single image
 # How many frames a video call actually sends (Aug 2). The buffer collects up to
 # six; six were being sent, ~4k image tokens per call, and on the 27B that is
@@ -185,6 +190,26 @@ UNNAMED_OBJECT_LINE_ENABLED = os.getenv("UNNAMED_OBJECT_LINE_ENABLED", "true").l
 UNNAMED_OBJECT_EVERY_N = int(os.getenv("UNNAMED_OBJECT_EVERY_N", 5))  # caption cycles between offers
 UNNAMED_OBJECT_TERM_COOLDOWN = float(os.getenv("UNNAMED_OBJECT_TERM_COOLDOWN", 900))  # a term named by this line waits this long
 UNNAMED_OBJECT_MIN_CONF = float(os.getenv("UNNAMED_OBJECT_MIN_CONF", 0.30))  # above the global floor: a name entering the voice needs more proof than a box
+# Time attached to what is in view (Dec 18; artist's standing ruling, Sep 5 and
+# Dec 18: time passing is change). The registry keeps per-term visits: a term
+# unseen for VIEW_VISIT_GAP_S has left view, and its next sighting starts a new
+# visit. The caption is told, in plain words, when it is looking at something
+# again after VIEW_AWAY_MIN_S away, and when one look crosses a VIEW_HELD_EDGES_S
+# edge. Always computed and logged (view_time); CAPTION_VIEW_TIME decides
+# whether it reaches the caption. Not the Oct 18 stasis counters: every line is
+# about a thing in view and changes when the gaze moves.
+CAPTION_VIEW_TIME = os.getenv("CAPTION_VIEW_TIME", "false").lower() in ("true", "1", "yes")
+VIEW_VISIT_GAP_S = float(os.getenv("VIEW_VISIT_GAP_S", 45))  # detector passes run every 4 s, up to 30 s while the head moves
+VIEW_AWAY_MIN_S = float(os.getenv("VIEW_AWAY_MIN_S", 300))
+VIEW_HELD_EDGES_S = [float(x) for x in os.getenv("VIEW_HELD_EDGES_S", "120,300,600,1200,2400,3600,7200").split(",")]
+# Dec 18, first logged hour: 110 events in 105 minutes, because the wide lens
+# keeps ten objects in frame while the head drifts and each crossed its own
+# edges; and the ten returns all landed in five minutes, when the head came up
+# from a drawing. Now one subject (the chosen look, else the term nearest the
+# centre), at most one line per VIEW_TIME_MIN_GAP_S, and VIEW_ROOM_RETURN_MIN
+# simultaneous returns are one line about the room.
+VIEW_TIME_MIN_GAP_S = float(os.getenv("VIEW_TIME_MIN_GAP_S", 240))
+VIEW_ROOM_RETURN_MIN = int(os.getenv("VIEW_ROOM_RETURN_MIN", 3))
 
 OPEN_VOCAB_PROMOTION_ENABLED = True
 OPEN_VOCAB_PROMOTE_WINDOW = 300  # rolling window, in accepted captions
@@ -1000,6 +1025,24 @@ LLM_CACHE_LOG = os.getenv("LLM_CACHE_LOG", "true").lower() in ("true", "1", "yes
 
 CAPTION_NUM_PREDICT = int(os.getenv("CAPTION_NUM_PREDICT", 38))  # one or two sentences
 CAPTION_NUM_PREDICT_INWARD = int(os.getenv("CAPTION_NUM_PREDICT_INWARD", 70))  # inward / close-look beats
+# Dec 8: a short look before speaking (utils/llama_server._apply_caption_thinking).
+# The voice glances and takes a mannequin for a person; with thinking on it can
+# scrutinise where nobody reads, then answer in its own words. BUDGET is a hard
+# cap on thinking tokens (~30 tok/s here: 200 ≈ 6-7 s extra per caption). The
+# hybrid prefill cannot ride with thinking, so the seam folds into the stream.
+# Reasoning is logged to event_log/caption_thinking.jsonl.
+CAPTION_THINKING = os.getenv("CAPTION_THINKING", "false").lower() in ("true", "1", "yes")
+CAPTION_THINKING_BUDGET = int(os.getenv("CAPTION_THINKING_BUDGET", 200))
+# Which calls think (Dec 18). Over Dec 8-18, 85-90% of caption thoughts ran out
+# their budget and 22-32% of replies were stubs under 45 characters; on drift,
+# wander and memory the thinking took verbatim copies 3 -> 0 (Dec 8), so those
+# can keep it while the caption speaks without it.
+CAPTION_THINKING_TYPES = tuple(
+    t.strip() for t in os.getenv("CAPTION_THINKING_TYPES", "caption,caption_reroute,drift_turn,wander_hop,memory").split(",") if t.strip()
+)
+# Appended to the hidden reasoning when the budget runs out, so the thought
+# closes instead of spilling into the reply. Never reaches the voice.
+CAPTION_THINKING_BUDGET_MESSAGE = os.getenv("CAPTION_THINKING_BUDGET_MESSAGE", " That's enough looking.")
 CAPTION_SHORT_BEAT_P = float(os.getenv("CAPTION_SHORT_BEAT_P", 0.3))
 CAPTION_SHORT_BEAT_TOKENS = int(os.getenv("CAPTION_SHORT_BEAT_TOKENS", 14))  # a word or a short clause
 
@@ -1270,6 +1313,18 @@ CAPTION_DURATION_LINES = os.getenv("CAPTION_DURATION_LINES", "false").lower() in
 # latest caption's passing metaphor to a durable fact and then reasoned from it.
 # Off means the self channel is EMPTY until the diary fills it; self_notes and
 # the durable ledger stop growing (both keep their files).
+# Dec 18 subtraction (docs/what-made-it-alive.md I5, prompt-inventory S12/C1,
+# S14-S16). FELT_WORDS false: the felt phrase stops reaching the caption as
+# words, in the frame ("Right now: observant.") and the cue ("watchful, then
+# observant."); the read still runs and still shapes sampling. Replies took it
+# as an instruction ("Observant first: catalog before I care…"; the thinking:
+# "The instruction at the end"). IDENTITY_LINES false: the dated self-thought,
+# the carried question and the name stop riding caption calls; reflections
+# still see them. The question had carried one premise for ten days ("Why did
+# the figure in the striped sweater stay so long?").
+CAPTION_FELT_WORDS = os.getenv("CAPTION_FELT_WORDS", "true").lower() in ("1", "true", "yes")
+CAPTION_IDENTITY_LINES = os.getenv("CAPTION_IDENTITY_LINES", "true").lower() in ("1", "true", "yes")
+
 COMPRESSION_SELF_FACT_SLOT = os.getenv("COMPRESSION_SELF_FACT_SLOT", "false").lower() in ("1", "true", "yes")
 
 # The REPEATING slot — built Sep 5 so that catching itself looping would be a
@@ -1637,8 +1692,15 @@ ATTENTION_BUMP_NEW_VIEW = float(os.getenv("ATTENTION_BUMP_NEW_VIEW", 0.3))  # a 
 ATTENTION_CURIOUS = float(os.getenv("ATTENTION_CURIOUS", 0.5))  # below: the gaze settles (zone holds, lottery slows)
 ATTENTION_WAKE = float(os.getenv("ATTENTION_WAKE", 0.75))  # a settled gaze wakes only above this (hysteresis, Sep 12 12:20)
 ATTENTION_BUMP_MOTION = float(os.getenv("ATTENTION_BUMP_MOTION", 0.4))  # motion/salience with nobody believed present ADDS this; a person snaps to 1.0
-ATTENTION_IMAGE_TOKENS_MAX = int(os.getenv("ATTENTION_IMAGE_TOKENS_MAX", 1024))
-ATTENTION_IMAGE_TOKENS_MIN = int(os.getenv("ATTENTION_IMAGE_TOKENS_MIN", 256))
+# Dec 8: 256–1024 → 1024–2304. The lean-mind clone, at the sensor's full
+# 2560×1440 and ~3600 tokens, told sculpted heads from people unprompted ("a
+# mannequin head wearing headphones", "a realistic dummy") where 1280×720 had
+# them as "the man on the floor". Aug 17 already measured that Qwen-VL needs
+# ≥1024 to ground, so the corner-of-the-eye floor was below what it can read.
+# The native clip pairs 4 frames into 2 super-frames at this size, so the
+# ceiling is 2304 (2048×1152), not 3600: ~4.6k image tokens per clip at most.
+ATTENTION_IMAGE_TOKENS_MAX = int(os.getenv("ATTENTION_IMAGE_TOKENS_MAX", 2304))
+ATTENTION_IMAGE_TOKENS_MIN = int(os.getenv("ATTENTION_IMAGE_TOKENS_MIN", 1024))
 # MODEL RELOAD AFTER A DRAWING (Sep 12 17:45): the handoff unloads the language model for
 # ComfyUI; the reload afterwards must WAIT for the card. ComfyUI's /free takes longer than the
 # old two-second retry window, and the machine was lost for 35 minutes. Before each start,
@@ -1667,6 +1729,19 @@ GPU_WATCH_REALERT_S = float(os.getenv("GPU_WATCH_REALERT_S", 600))
 # once the view settles, whether the expectation held (pose referee).
 DECIDE_ENABLED = os.getenv("DECIDE_ENABLED", "true").lower() == "true"
 DECIDE_EVERY_N = int(os.getenv("DECIDE_EVERY_N", 3))  # quiet captions between asks
+# Dec 8 (north-star P6): in a quiet stretch the caption turn stops restating
+# the eyes (direction / view-as-was), the paper state (only on change, then
+# every QUIET_PAPER_EVERY_N) and the place inventory. Live moments keep all of
+# it. Watch for the Oct 19 angle chant: an empty slot was once refilled with
+# invented angles. captioner/prompts._quiet_subtraction.
+QUIET_SUBTRACTION = os.getenv("QUIET_SUBTRACTION", "false").lower() in ("true", "1", "yes")
+QUIET_PAPER_EVERY_N = int(os.getenv("QUIET_PAPER_EVERY_N", 8))
+# Dec 11: the caption memory slot stopped carrying the machine's own old conclusions back in. "A thought you've been developing"
+# (lore) and "From yesterday:" (reflection_echo) rode ~30% of turns and were mostly self-corrections ("The empty chair is likely
+# just a coat rack…", 19x in 63 turns); replayed without them the voice corrected less and felt more (debug/model_ab.py
+# --strip-memory). The want line went with them. Sources: familiarity, drawing_echo, reflection_echo, lore, question.
+CAPTION_MEMORY_SOURCES = [s.strip() for s in os.getenv("CAPTION_MEMORY_SOURCES", "familiarity,drawing_echo,question").split(",") if s.strip()]
+CAPTION_DESIRE_LINE = os.getenv("CAPTION_DESIRE_LINE", "false").lower() in ("true", "1", "yes")
 DECIDE_EXTRA_TOKENS = int(os.getenv("DECIDE_EXTRA_TOKENS", 30))  # room for the two lines
 DECIDE_SETTLE_S = float(os.getenv("DECIDE_SETTLE_S", 2.5))  # after the glance starts, before the check
 CHOSEN_GLANCE_DWELL_MULT = float(os.getenv("CHOSEN_GLANCE_DWELL_MULT", 1.4))
@@ -1766,8 +1841,15 @@ CAMERA_2_HEIGHT = int(os.getenv("CAMERA_2_HEIGHT", "480"))
 CAMERA_2_FPS = int(os.getenv("CAMERA_2_FPS", "15"))
 
 # === CAMERA RESOLUTION ===
-CAMERA_WIDTH = 1280  # 720p for smooth 30fps live feed
-CAMERA_HEIGHT = 720  # LLM snapshots use this resolution
+CAMERA_WIDTH = 1280  # the pipeline frame: detectors, paper/ArUco, gaze, preview
+CAMERA_HEIGHT = 720
+# Dec 8: what the sensor delivers (MJPG). The camera was opened at 1280×720
+# YUYV, a quarter of its pixels; the model's picture now comes from the full
+# capture (captioner + frame buffer), and every other consumer gets the frame
+# downscaled to CAMERA_WIDTH × CAMERA_HEIGHT exactly as before — the paper
+# crop, ArUco and detector boxes are all in those pixels.
+CAMERA_CAPTURE_WIDTH = int(os.getenv("CAMERA_CAPTURE_WIDTH", 2560))
+CAMERA_CAPTURE_HEIGHT = int(os.getenv("CAMERA_CAPTURE_HEIGHT", 1440))
 
 # === CAMERA IMAGE QUALITY ===
 CAMERA_SHARPNESS = -1  # Sharpness (0-100, -1 for auto/default)

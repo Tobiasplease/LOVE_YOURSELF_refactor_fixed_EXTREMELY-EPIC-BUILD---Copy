@@ -68,9 +68,12 @@ check("2 h with two looks → the stretch line, standing", l1 == l2 == "It's bee
 # --- the head: verdict right after a turn, posture once held
 now = time.time()
 a = A()
-check("turn + verdict unchanged", _head_line_from(a, 90, 100, "looking left", "unchanged", now) == "You've just turned left; the view here is as it was when you last looked.")
-check("verdict new", _head_line_from(A(), 90, 100, "looking down-left", "baselined", now) == "You've just turned down-left; you hadn't looked this way before.")
-check("verdict changed", "has changed since you last looked" in _head_line_from(A(), 90, 100, "looking straight ahead", "changed", now))
+check("turn + verdict unchanged, no time known", _head_line_from(a, 90, 100, "looking left", "unchanged", now) == "You've just turned left.")
+_t = A()
+_t._last_view_away_s = 600
+check("turn + verdict unchanged → how long since, never sameness", _head_line_from(_t, 90, 100, "looking left", "unchanged", now) == "You've just turned left. You last looked here about ten minutes ago.")
+check("verdict new", _head_line_from(A(), 90, 100, "looking down-left", "baselined", now) == "You've just turned down-left.")
+check("verdict changed", "Something here is different from when you last looked" in _head_line_from(A(), 90, 100, "looking straight ahead", "changed", now))
 b = A()
 b._expect_checked_at = now
 check("expectation check spoke this call → yields", _head_line_from(b, 90, 100, "looking up", "unchanged", now) == "")
@@ -88,7 +91,7 @@ check("held 3 min → standing, in words", _head_line_from(a, 91, 101, "looking 
 # difference between 15 and 20 minutes") — felt durations are banded, not measured.
 check("held 2 h → standing, felt not measured", _head_line_from(a, 90, 100, "looking left", "unchanged", now + 7200) == "You've been looking left for a long time now.")
 check("fifteen and twenty minutes feel the same", _head_line_from(a, 90, 100, "looking left", "unchanged", now + 900) == _head_line_from(a, 90, 100, "looking left", "unchanged", now + 1200) == "You've been looking left for a while now.")
-check("a big move resets the clock", _head_line_from(a, 140, 100, "looking right", "baselined", now + 7300) == "You've just turned right; you hadn't looked this way before.")
+check("a big move resets the clock", _head_line_from(a, 140, 100, "looking right", "baselined", now + 7300) == "You've just turned right.")
 
 # --- the block
 a3 = agent(3600); a3._acts = [(time.time() - 30, "look", "")]

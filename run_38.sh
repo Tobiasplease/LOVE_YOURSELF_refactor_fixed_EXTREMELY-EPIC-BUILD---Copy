@@ -44,13 +44,17 @@ export LLAMA_CTX_SIZE=16384
 if [ "${LLAMA_MTP:-0}" = "1" ]; then
   export LLAMA_EXTRA_ARGS="--spec-type draft-mtp --spec-draft-n-max 2 -fa on"
 else
-  # --parallel 2 (Oct 19): the server defaulted to n_slots = 4, and slots are
+  # --parallel 1 (Oct 19): the server defaulted to n_slots = 4, and slots are
   # KV-cache reserve. INFERENCE_CONCURRENCY is 1 — the client serialises every
   # call by design (see the note in utils/llama_server.py) — so three of those
-  # four slots were reserve that nothing could use. The Oct 18 run took a CUDA
-  # OOM during graph instantiation at 3h10m with ~4.5GB nominal headroom;
-  # halving the slots buys the transient allocations room without touching ctx.
-  export LLAMA_EXTRA_ARGS="-fa on --parallel 2"  # Sep 12: the 1024-token floor moved to the client (utils/image_tokens) so the room view can follow attention
+  # four slots were reserve nothing could use. The Oct 18 run took a CUDA OOM
+  # during graph instantiation at 3h10m with ~4.5GB nominal headroom.
+  #
+  # ONE, not two: --ctx-size is split across slots, so --parallel 2 reported
+  # n_ctx_slot = 8192 and halved the usable context per call — which the stream
+  # window plus a 1024-token image does not have room to lose. --parallel 1
+  # keeps the full 16384 for the single slot AND holds the smallest reserve.
+  export LLAMA_EXTRA_ARGS="-fa on --parallel 1"  # Sep 12: the 1024-token floor moved to the client (utils/image_tokens) so the room view can follow attention
 fi
 export MODEL_NAME="qwen3.8:27b"
 
@@ -67,7 +71,7 @@ export CAPTION_TOP_P="${CAPTION_TOP_P:-1.0}"
 export CAPTION_MIN_P="${CAPTION_MIN_P:-0.05}"
 
 # Information budget: same as the 3.6 arm until 3.8's verbosity is measured.
-export STREAM_WINDOW=24
+export STREAM_WINDOW="${STREAM_WINDOW:-24}"
 export STREAM_CONSOLIDATE_CHARS=12000
 
 export STREAM_MODE="${STREAM_MODE:-hybrid}"

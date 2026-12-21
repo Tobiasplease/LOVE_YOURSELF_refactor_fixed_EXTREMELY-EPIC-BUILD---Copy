@@ -36,6 +36,8 @@ from config.config import (
     BAUD_RATE,
     CAMERA_AUTO_FOCUS,
     CAMERA_BRIGHTNESS,
+    CAMERA_CAPTURE_HEIGHT,
+    CAMERA_CAPTURE_WIDTH,
     CAMERA_CONTRAST,
     CAMERA_EXPOSURE,
     CAMERA_HEIGHT,
@@ -192,9 +194,21 @@ if not cap.isOpened():
     print("Error: Could not open webcam.")
     exit()
 debug_print("Camera opened successfully", "INIT")
-# Set camera resolution for better image quality
-cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
-cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
+# Dec 8: the sensor's full MJPG capture (config CAMERA_CAPTURE_*). The model's
+# picture comes from it; everything else reads the pipeline frame (_pipeline).
+cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_CAPTURE_WIDTH)
+cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_CAPTURE_HEIGHT)
+debug_print(f"Camera capture {int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))}x{int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))}", "INIT")
+
+
+def _pipeline(frame):
+    """The frame every consumer but the model sees, at CAMERA_WIDTH × CAMERA_HEIGHT —
+    paper crop, ArUco, detector boxes and gaze maths are all in these pixels."""
+    if frame is None or frame.shape[1] <= CAMERA_WIDTH:
+        return frame
+    return cv2.resize(frame, (CAMERA_WIDTH, CAMERA_HEIGHT), interpolation=cv2.INTER_AREA)
+
 
 
 # Set camera image quality properties
@@ -819,10 +833,11 @@ try:
 
         def read_frame(self):
             ret, frame = self.cv2_camera.read()
-            return frame if ret else None
+            return _pipeline(frame) if ret else None
 
         def read(self):
-            return self.cv2_camera.read()
+            ret, frame = self.cv2_camera.read()
+            return ret, _pipeline(frame) if ret else frame
 
     camera_wrapper = CameraWrapper(cap)
     state_manager.set_hardware_refs(camera_wrapper, servos)
@@ -1361,6 +1376,8 @@ try:
         ret, frame = cap.read()
         if not ret:
             continue
+        full_res_frame = frame
+        frame = _pipeline(frame)
 
         # Share full-resolution frame for paper detection (before resize)
         state_manager.update_shared_frame(frame)
@@ -1370,8 +1387,6 @@ try:
         if open_vocab_detector:
             open_vocab_detector.set_frame(frame)  # zero-shot object naming (settle-gated, CPU)
 
-        # Store full-resolution frame for LLM captioning
-        full_res_frame = frame.copy()
 
         # Frame buffer push moved after detection processing (see below)
 
@@ -1562,7 +1577,7 @@ try:
             except Exception:
                 pass
         frame_buffer.push(
-            frame,
+            full_res_frame,
             detection={
                 "face": best_box is not None,
                 "face_frac": _face_frac,
@@ -1680,7 +1695,7 @@ try:
         # Update captioner with every frame (decoupled from mood system)
         # Uses unified PersonDetectionState with spatial memory (visible/remembered/absent)
         captioner.update(
-            frame=frame,
+            frame=full_res_frame,
             person_present=person_is_present,
             mood=mood_engine.get_current_mood() if mood_engine else 0.5,
             reactivity_data=reactivity_with_view,

@@ -72,6 +72,67 @@ the distiller then confirmed off the machine's own echo). The cached band wants
 to be a library — dated past thoughts, diary entries, the drawing record — not
 a standing self-description. Material can sit there permanently without
 becoming an order; a trait line cannot.
+## LIVE CHANGE Dec 18 2026 — the subtraction run
+
+Launched from `start_impostor.sh` (the switches default to the old behaviour in
+`config/config.py`; only the launcher turns them off):
+
+- `CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory`: the caption and its
+  reroute no longer think first. Over Dec 8–18, 85–90% of caption thoughts ran out
+  of budget, 22–32% of replies were stubs under 45 characters, and ~60% of the
+  hidden thoughts called the input "the user".
+- `CAPTION_FELT_WORDS=false`: no `monologue.felt-frame` ("Right now: X.") in the
+  frame and no "X, then Y." in the cue (`prompts.py` §5). The felt read still runs
+  and still modulates sampling (`FELT_SAMPLING_ENABLED`).
+- `CAPTION_IDENTITY_LINES=false`: no `monologue.self-thought`,
+  `monologue.self-question` or `monologue.name-wrap` on caption calls. Reflections
+  still carry the name.
+
+Memory reset 17:39 (backups `*.wipe-bak-20261218_17*`); `force_memory_reset.py`
+now also prunes monologue-promoted vocabulary ("kid", "striped sweater" were
+detector terms learned from the voice). First boots get a literal arrival look
+(`awakening.arrival-*-first`). After a turn the head line says how long since it
+last looked there, never sameness (`_view_verdict_line`); "you hadn't looked this
+way before" is gone. Eye probe (`debug/eye_motion_probe.py`, 30 min): 42% of buffer
+frames blurred, holds of 1.5 s or more 9% of the time, the camera follows the command
+one buffer interval (~0.5 s) late, 4.0 px/deg pan and 2.3 px/deg tilt (60° nominal
+is 5.3), so frame pose tags are early and the HFOV or servo travel is off.
+
+Artist ruling (Sep 5, restated Dec 18): **time passing is change.** The caption
+frame carries no duration at all; the Oct 18 ablation (`CAPTION_DURATION_LINES=false`)
+removed the stasis counters and nothing replaced them. First piece built, logging
+only (`CAPTION_VIEW_TIME=false`): the spatial registry keeps per-term visits
+(`visit_start`, `prev_visit_end`; `view_time()`), and `prompts.get_view_time_line`
+works out, once per event, "Looking at the {term} again after {away} away." (after
+`VIEW_AWAY_MIN_S` out of view, never across a restart) or "You have been looking at
+the {term} for {held}." (at `VIEW_HELD_EDGES_S`), plus " You first saw it {when}."
+for earlier days. Every event is logged (`action: view_time`, `[⏳]`), so how often
+each would be true can be read before it reaches the caption. With the switch on,
+"A while's passed." stops. Test: `debug/test_view_time.py`. Still to come: company
+("alone since…"), the want's age, the clock.
+
+Dec 18 evening, after the first logged run (26e3e246): **ON** (`CAPTION_VIEW_TIME=true`
+in the launcher). The run without it invented its own clock in digits from an empty
+cue ("15 seconds is a long time to just be looking at a bucket", then "21 minutes…
+24 minutes…"), which the stream and the reflections amplified. Redesigned before
+switching on: one subject (the chosen look, else the term nearest the centre — the
+detector now stores `fw`/`fh` with its boxes), "The {term} has been in view for
+{held}." (not "looking at": the wide lens keeps ten things in frame), at most one
+spoken line per `VIEW_TIME_MIN_GAP_S` (240), and `VIEW_ROOM_RETURN_MIN` (3) returns
+together become "Looking at the room again after {away} away." The memory beat no
+longer asks "has your sense of it changed?" (it scripted "I used to think… but now…"
+ten times in two hours; `memory.ask-real` is now "A thought or two about it, in your
+own words."), its age is the day in words ("first noticed earlier today"), and the
+stacked "A memory is surfacing…" system line is gone.
+
+Same evening, first spoken line lost: the cue carrying it was rejected as a repeat
+and rerouted to a memory beat, while the line had already started its quiet gap.
+Now a line is only *offered* (`_view_time_pending`); it counts as said when the
+caption whose cue carried it (`_cue_view_line`) is admitted to the stream
+(`Captioner._view_time_confirm`, called after `_stream_push` on the main path),
+and an unconfirmed line is offered again for up to two minutes. The memory beat's
+fallback "this place — you've been here before" (said to a fifteen-minute-old
+machine) is now "this room, which you first saw {when}" from `lifetime_state`.
 
 ## LIVE CHANGE Dec 8 2026 — the numeral gate covers the name slot
 

@@ -215,6 +215,17 @@ class Captioner(MemoryMixin):
         except Exception:
             pass
 
+    def _view_time_confirm(self) -> None:
+        """Dec 18: a view-time line counts as said (and starts its quiet gap)
+        only when the caption whose cue carried it reached the stream."""
+        line = getattr(self, "_cue_view_line", None)
+        pending = getattr(self, "_view_time_pending", None)
+        if line and pending and pending.get("text") == line:
+            self._view_time_last_ts = time.time()
+            self._view_time_pending = None
+            self._cue_view_line = None
+            print(f"[⏳] said: {line}")
+
     def _stream_push(self, text: str) -> None:
         """All stream writes go through here so the timestamp deque stays in
         sync.
@@ -938,6 +949,7 @@ class Captioner(MemoryMixin):
                         verdict = self._pose_views.observe(_cv2.resize(img, (64, 64)), last_det.get("pan"), last_det.get("tilt"), time.time())
                         counts[verdict["status"]] = counts.get(verdict["status"], 0) + 1
                         self._last_view_verdict = verdict["status"]  # Sep 5: the expectation check reads this
+                        self._last_view_away_s = verdict.get("away_s")  # Dec 18: and says how long since the last look
                         if verdict["status"] == "changed":
                             view_changed = True
                             world_change_away_s = float(verdict.get("away_s", 0.0))
@@ -2174,10 +2186,13 @@ class Captioner(MemoryMixin):
         tighter than 320px) and save it beside the full frame. Used during
         eye contact so the model sees the face at readable resolution."""
         try:
-            x1, y1, x2, y2 = [int(v) for v in face_box]
             h, w = frame.shape[:2]
+            from config.config import CAMERA_WIDTH
+
+            k = w / float(CAMERA_WIDTH)  # the box is in pipeline pixels; the frame is the full capture (Dec 8)
+            x1, y1, x2, y2 = [int(v * k) for v in face_box]
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-            half = max(int(max(x2 - x1, y2 - y1) * 1.6), 160)
+            half = max(int(max(x2 - x1, y2 - y1) * 1.6), int(160 * k))
             xa, xb = max(0, cx - half), min(w, cx + half)
             ya, yb = max(0, cy - half), min(h, cy + half)
             crop = frame[ya:yb, xa:xb]
@@ -2388,10 +2403,10 @@ class Captioner(MemoryMixin):
                         from utils.inference import query_model
 
                         memory_prompt, caption_mode = build_memory_mode_prompt(self)
-                        memory_system = (
-                            get_monologue_system_prompt("introspective", agent=self)
-                            + " A memory is surfacing. Think about something you remember — past tense, framed as memory."
-                        )
+                        # Dec 18: the stacked instruction ("A memory is surfacing. Think
+                        # about something you remember — past tense…") is gone; the
+                        # user turn's "From before, not now:" already marks it as past.
+                        memory_system = get_monologue_system_prompt("introspective", agent=self)
                         # ON THE LIVE PATH since Aug 2. This fired every ~4 min
                         # through _call_ollama — no stream, no seam, no react,
                         # and an old `prior_assistant_turn` mini-stream instead
@@ -3413,6 +3428,7 @@ class Captioner(MemoryMixin):
         # are displayed and logged but never propagate
         if caption and getattr(self, "_stream_store_ok", True) and self._stream_admissible(caption):
             self._stream_push(caption.strip())
+            self._view_time_confirm()
             self._skip_streak = 0  # the thread grew — the thought is moving again
             self._consolidate_stream_if_needed()
 
@@ -3914,6 +3930,7 @@ class Captioner(MemoryMixin):
         # invite the model to fill the void with its priors (dust motes) —
         # the honest framing is that nothing has been seen yet.
         has_past = bool(memory_context or identity_context or long_term_context)
+        self._awakening_first = not has_past  # Dec 18: the arrival look must not ask a first boot to remember
         if _detox:
             pass  # internal_prompt already set to the naked time-only awakening
         elif has_past:
@@ -3998,8 +4015,12 @@ class Captioner(MemoryMixin):
         gap = getattr(self, "_awakening_gap_phrase", "") or "a while"
         recall = getattr(self, "_awakening_recall", "")
         seed = (getattr(self, "last_caption", "") or "").strip()[:220]
-        system_prompt = P("awakening.arrival-system").format(gap=gap)
-        ask = P("awakening.arrival-ask").format(seed=seed, recall=(recall + "\n") if recall else "")
+        if getattr(self, "_awakening_first", False):
+            system_prompt = P("awakening.arrival-system-first")
+            ask = P("awakening.arrival-ask-first").format(seed=seed)
+        else:
+            system_prompt = P("awakening.arrival-system").format(gap=gap)
+            ask = P("awakening.arrival-ask").format(seed=seed, recall=(recall + "\n") if recall else "")
         response = query_model(
             prompt=ask,
             image=self._sized_for_model(img_path, full=True),  # Sep 12: an arrival is looked at in full
