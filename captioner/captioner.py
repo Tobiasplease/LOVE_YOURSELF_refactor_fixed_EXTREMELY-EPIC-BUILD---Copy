@@ -686,6 +686,10 @@ class Captioner(MemoryMixin):
             self._eye_cycle = {"t0": t0, "pan0": start[0], "tilt0": start[1], "held": False}
             if not _cfg.GAZE_SETTLED_CLIPS:
                 return None
+            free_for = t0 - getattr(self, "_eye_released_at", 0.0)
+            if free_for < _cfg.GAZE_FREE_MIN_S:
+                time.sleep(_cfg.GAZE_FREE_MIN_S - free_for)
+            self._eye_cycle["free_s"] = round(min(time.time() - getattr(self, "_eye_released_at", 0.0), 999.0), 1)
             _gaze.hold(_cfg.GAZE_HOLD_MAX_S)
             self._eye_cycle["held"] = True
             deadline = t0 + _cfg.GAZE_SETTLE_MAX_WAIT_S
@@ -725,6 +729,7 @@ class Captioner(MemoryMixin):
             now = time.time()
             if cyc.get("held"):
                 _gaze.release_hold()
+                self._eye_released_at = now
             if now - cyc["t0"] < 1.0:
                 return  # no call was made this cycle
             pan, tilt = _gaze.pose_at(now)
@@ -737,7 +742,7 @@ class Captioner(MemoryMixin):
                 "pan": round(pan, 1),
                 "tilt": round(tilt, 1),
             }
-            for key in ("stopped", "waited_s", "clip_frames", "sharp"):
+            for key in ("stopped", "free_s", "waited_s", "clip_frames", "sharp"):
                 if key in cyc:
                     entry[key] = cyc[key]
             log_json_entry(LogType.DEBUG, entry)

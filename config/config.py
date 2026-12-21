@@ -94,6 +94,10 @@ GAZE_POSE_LAG_S = float(os.getenv("GAZE_POSE_LAG_S", 0.5))
 GAZE_SETTLE_QUIET_S = float(os.getenv("GAZE_SETTLE_QUIET_S", 0.3))  # no commanded motion for this long counts as stopped
 GAZE_SETTLE_MAX_WAIT_S = float(os.getenv("GAZE_SETTLE_MAX_WAIT_S", 4.0))  # give up waiting and cut from what there is
 GAZE_HOLD_MAX_S = float(os.getenv("GAZE_HOLD_MAX_S", 45.0))  # a hold nobody released ends by itself
+# Back-to-back captions re-held the head the instant it was released (first
+# live run, 86c5014c: seven of fourteen looks began with no wait at all), so it
+# never moved. The head is free for at least this long between looks.
+GAZE_FREE_MIN_S = float(os.getenv("GAZE_FREE_MIN_S", 3.0))
 # Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
 # the frames before the server pairs them into super-frames; CRF 16 at
 # "veryfast" keeps the detail for a few ms more. Defaults are the old encode.

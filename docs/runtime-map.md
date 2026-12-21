@@ -73,6 +73,14 @@ Design and evidence: `docs/gaze-rework-dec21.md`. Switch: `GAZE_SETTLED_CLIPS`
   far the commanded pose travelled between the start of the look and the
   words coming back), `held`, `waited_s`, `clip_frames`, and `sharp` (variance
   of the Laplacian per clip frame, now stored on every buffered frame).
+- **Free window.** The head is left free for at least `GAZE_FREE_MIN_S` (3 s)
+  between looks; without it, back-to-back captions re-held it at once and it
+  never moved (run 86c5014c: 13 of 14 looks with 0.0 degrees of travel, seven
+  of them starting with no wait).
+- **First live numbers (86c5014c, 14 looks):** travel during a look 0.0 degrees
+  on 13 (the 14th outlasted the 45 s hold), every clip 4 frames over 1.6 s
+  with no ego-motion flagged, settle wait about 2.5 to 3.9 s when the head had
+  been moving.
 - **Not done:** the registry's degrees-per-pixel (stored positions would need
   migrating), and everything from stage 2 on. The old movers still choose
   where the head goes between looks. Test: `python debug/test_gaze_hold.py`.
