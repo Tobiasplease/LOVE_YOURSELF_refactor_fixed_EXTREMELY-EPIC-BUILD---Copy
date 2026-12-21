@@ -49,6 +49,30 @@ Seen in the same run, untouched: the drawing fired five minutes after boot
 with reason "startup" and no want; mood sat at its floor (0.25) for the whole
 drawing; three captions in a row opened "Three days." off the wake-up line.
 
+## LIVE CHANGE Dec 21 2026 (night) — the server no longer stamps a clock into every clip
+
+llama-server's video reader (`tools/mtmd/mtmd-helper.cpp`) wrote the text
+`[0m0.00s]` in front of the first frame of every clip, and again every 5 s of
+clip. Nothing in this repo wrote it and no log here showed it. The model read
+it and counted: "10s in", "20s since i last spoke" on 11 of 17 captions in run
+86c5014c, and the "15 seconds is a long time" chant of Dec 18.
+
+- **Patch** (local, in `~/llama.cpp-38`, saved here as
+  `tools/patches/llama38-no-video-timestamp.patch`): the default interval is 0
+  (no stamp). `MTMD_VIDEO_TIMESTAMP_MS=5000` in the server's environment
+  restores upstream. Rebuild: `cmake --build build --target llama-server -j`.
+  The pre-patch binary is `build/bin/llama-server.pre-dec21`.
+- **Checked** on a test port with one 4-frame clip, asking the model to quote
+  any text before the frames: upstream setting answered `[0m0.00s`, patched
+  answered `none`.
+- **Side effect, not understood yet:** the same clip is 1,068 prompt tokens
+  patched against 1,589 stamped. The stamp was costing about a third of the
+  clip's tokens, probably by splitting how frames are paired. Calls should be
+  quicker; whether the picture reaches the model any differently is unmeasured.
+- The saved window was cleared before the restart (13 of its 30 recent lines
+  counted seconds); backup `event_log/system_state.json.pre-timeleak-reset-20261221`.
+- The server still prefixes each clip with the word `Video:`.
+
 ## LIVE CHANGE Dec 21 2026 (night) — the eye stops before it looks (gaze rework stages 0-1)
 
 Design and evidence: `docs/gaze-rework-dec21.md`. Switch: `GAZE_SETTLED_CLIPS`

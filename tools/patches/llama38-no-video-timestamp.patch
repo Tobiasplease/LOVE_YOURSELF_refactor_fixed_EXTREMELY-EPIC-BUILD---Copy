@@ -1,0 +1,21 @@
+diff --git a/tools/mtmd/mtmd-helper.cpp b/tools/mtmd/mtmd-helper.cpp
+index d77c93966..c07adf77d 100644
+--- a/tools/mtmd/mtmd-helper.cpp
++++ b/tools/mtmd/mtmd-helper.cpp
+@@ -800,10 +800,15 @@ struct mtmd_helper_video {
+ #endif
+ 
+ mtmd_helper_video_init_params mtmd_helper_video_init_params_default() {
++    // Local patch (Dec 21 2026): no "[0m0.00s]" text in front of video frames
++    // unless asked for. The stamp reached the model on every clip and came
++    // back as counted seconds in its replies. MTMD_VIDEO_TIMESTAMP_MS=5000
++    // restores the upstream default.
++    const char * ts_env = getenv("MTMD_VIDEO_TIMESTAMP_MS");
+     return {
+         /* fps_target             */ 4.0f,
+         /* ffmpeg_bin_dir         */ nullptr,
+-        /* timestamp_interval_ms  */ 5000,
++        /* timestamp_interval_ms  */ ts_env ? atoi(ts_env) : 0,
+     };
+ }
+ 
