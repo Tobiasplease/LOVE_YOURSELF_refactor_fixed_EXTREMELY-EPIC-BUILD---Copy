@@ -156,6 +156,31 @@ def enhance(crop: np.ndarray) -> np.ndarray:
     return np.clip(out * (1.0 + strength) - blur * strength, 0, 255).astype(np.uint8)
 
 
+def watch_crop(frame: np.ndarray) -> Optional[np.ndarray]:
+    """The sheet and the hand on it, for the look while the arm draws (Dec 21).
+
+    The drawing gaze sits higher than the finished-capture pose, so the fixed
+    box is wrong here: on Dec 21 the sheet was the bottom quarter of the frame
+    and the rest was floor, which is what the machine then talked about. This
+    one follows the detected sheet, with room above it for the hand, and
+    returns None when no sheet is found — no sheet in view means the machine
+    is not watching its drawing, and the caller stays quiet.
+    """
+    try:
+        box = _detect(frame)
+        if box is None:
+            return None
+        h, w = frame.shape[:2]
+        x1, y1, x2, y2 = box
+        mx, my = int(0.10 * (x2 - x1)), int(0.5 * (y2 - y1))
+        x1, y1, x2, y2 = max(0, x1 - mx), max(0, y1 - my), min(w, x2 + mx), min(h, y2 + int(0.1 * (y2 - y1)))
+        if x2 - x1 < 32 or y2 - y1 < 32:
+            return None
+        return frame[y1:y2, x1:x2].copy()
+    except Exception:
+        return None
+
+
 def crop_to_sheet(frame: np.ndarray) -> Tuple[np.ndarray, Box, str]:
     """Crop to the sheet. Returns the crop, the box used, and the method.
 

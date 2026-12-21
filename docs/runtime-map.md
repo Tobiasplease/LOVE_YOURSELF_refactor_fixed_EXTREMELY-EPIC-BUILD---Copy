@@ -19,6 +19,36 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## LIVE CHANGE Dec 21 2026 — the look while drawing sees the sheet
+
+Run d6b7d6fb drew for twelve minutes and talked about the curtain and the
+floor in a broken register ("That IS Figure B standing very close by
+indeed?!"). Three causes, all in `Captioner._watch_drawing`:
+
+- **Samplers.** The path still carried `repeat_penalty` 1.15 over the stream,
+  which the caption dropped on Aug 28 (see Generation regime). It now uses the
+  caption's own: `CAPTION_TEMP`, `CAPTION_TOP_P`, `CAPTION_MIN_P`,
+  `CAPTION_REPEAT_PENALTY`, DRY over `CAPTION_DRY_LAST_N`.
+- **The picture.** The drawing gaze leaves the sheet in the bottom quarter of
+  the frame. The call now gets `drawing/sheet_crop.watch_crop(frame)`: the
+  detected sheet plus room above it for the hand. No sheet found, or all
+  G-code lines sent, means no call — which also ends the watch lines that
+  ran on through the completion ritual with the eye already on the room.
+- **The cue.** It was one fixed sentence every 20 s. It now reads, literally:
+  "Your arm is drawing. It has been drawing for about seven minutes. About
+  two thirds of its lines are on the paper. The picture shows the paper below
+  you and your hand on it. Your hand covers some of the marks." The intent
+  ("You set out to draw: …") rides the first look and every sixth after.
+  Progress is `state_manager.cnc_progress`, written by `grbl_utils` every ten
+  lines; the start is `state_manager.cnc_start_time`.
+
+The cue text is inline, not in the prompt registry. Check:
+`python debug/test_drawing_watch.py [frame.jpg --live 4]`.
+
+Seen in the same run, untouched: the drawing fired five minutes after boot
+with reason "startup" and no want; mood sat at its floor (0.25) for the whole
+drawing; three captions in a row opened "Three days." off the wake-up line.
+
 ## LIVE CHANGE Dec 18 2026 — the subtraction run
 
 Launched from `start_impostor.sh` (the switches default to the old behaviour in
@@ -1400,6 +1430,8 @@ stream, a finished drawing is remembered as lived experience — before
 this, the machine drew only in blackouts and met its own work afterwards.
 Rejected watch captions skip silently (no retries while the arm works).
 Logged as `mode: drawing_watch` / `prompt_type: drawing_watch`.
+Dec 21: the frame is cropped to the sheet, the cue carries elapsed time and
+progress, and the samplers are the caption's — see the Dec 21 entry at the top.
 
 ## The drawing pipeline's memory (July 9 provenance fix)
 

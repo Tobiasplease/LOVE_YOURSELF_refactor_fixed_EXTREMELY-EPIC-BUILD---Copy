@@ -32,6 +32,8 @@ class StateManager:
         self.is_executing_cnc = False
         self.current_gcode_file = None
         self.current_drawing_phase = None  # "executing" when active
+        self.cnc_start_time: Optional[float] = None
+        self.cnc_progress: Optional[tuple] = None  # (executed_lines, total_lines), written by grbl_utils
         # Expected output from ComfyUI for current job (filename prefix)
         self.expected_output_prefix: Optional[str] = None
         # Paper detection state — set centrally by safety.paper_detection.
@@ -389,6 +391,8 @@ class StateManager:
         self.is_executing_cnc = True
         self.current_gcode_file = gcode_file
         self.current_drawing_phase = "executing"
+        self.cnc_start_time = time.time()
+        self.cnc_progress = None
 
         log_json_entry(
             LogType.INFO,
@@ -401,6 +405,8 @@ class StateManager:
         self.is_executing_cnc = False
         self.current_gcode_file = None
         self.current_drawing_phase = None
+        self.cnc_start_time = None
+        self.cnc_progress = None
         # Clear the drawing prompt now that physical drawing is complete
         self.current_drawing_prompt = None
 

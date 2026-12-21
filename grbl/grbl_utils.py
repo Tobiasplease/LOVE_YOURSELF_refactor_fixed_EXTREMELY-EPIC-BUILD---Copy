@@ -1236,6 +1236,12 @@ def execute_gcode_file(ser, gcode_file, move_timeout=DEFAULT_MOVE_TIMEOUT):
                     executed_lines += 1
 
                     if executed_lines % 10 == 0:  # Progress update every 10 commands
+                        try:
+                            from utils.state_manager import state_manager as _sm
+
+                            _sm.cnc_progress = (executed_lines, total_lines)
+                        except Exception:
+                            pass
                         log_json_entry(
                             LogType.GRBL,
                             {

@@ -4162,7 +4162,20 @@ class Captioner(MemoryMixin):
             from config import config as _cfg
             from utils.inference import query_model
 
-            ok, buf = _cv2.imencode(".jpg", frame)
+            # Dec 21: look at the sheet, not the floor. The whole frame was
+            # three quarters room, and the machine spent a drawing arguing
+            # about the curtain. No sheet in view (the gaze has left it, or
+            # the arm is in its finishing moves) means nothing to watch.
+            from drawing.sheet_crop import watch_crop
+            from utils.state_manager import state_manager as _sm
+
+            done, total = getattr(_sm, "cnc_progress", None) or (0, 0)
+            if total and done >= total:
+                return
+            sheet = watch_crop(frame)
+            if sheet is None:
+                return
+            ok, buf = _cv2.imencode(".jpg", sheet)
             if not ok:
                 return
             # Intent as a clean subject: state may hold the RAW ComfyUI
@@ -4179,35 +4192,62 @@ class Captioner(MemoryMixin):
             if len(subject) > 110:
                 subject = subject[:110].rsplit(" ", 1)[0] + "…"
             system_prompt = get_monologue_system_prompt("observational", agent=self)
-            # Honest occlusion framing: the old line claimed "what you see
-            # below is how far it has gotten" — but the hand covers the
-            # marks. Asked to report progress it couldn't see, the model
-            # confabulated waiting/silence atmosphere and a brush that
-            # doesn't exist. State what it CAN see.
-            user_prompt = (
-                "Your arm is drawing right now — your hand is moving over the paper below, "
-                "and it mostly blocks the marks; you catch glimpses of fresh line around its edges. "
-                f"You set out to draw: {subject}."
-            )
+            # Dec 21: the cue was one fixed sentence every 20 s for the whole
+            # drawing. It now carries what has changed since the last look —
+            # how long the arm has been at it and how much is down — and the
+            # intent only on the first look and every sixth after, since
+            # restating it each time had the machine reciting it.
+            if getattr(self, "_watch_key", None) != drawing_summary:
+                self._watch_key, self._watch_n = drawing_summary, 0
+            parts = ["Your arm is drawing."]
+            started = getattr(_sm, "cnc_start_time", None)
+            minutes = (now_ts - started) / 60.0 if started else 0.0
+            if minutes >= 2:
+                from captioner.prompts import casual_time_string
+
+                parts.append(f"It has been drawing for {casual_time_string(minutes)}.")
+            share = done / float(total) if total else None
+            if share is not None:
+                if share < 0.08:
+                    parts.append("It has just started.")
+                elif share >= 0.9:
+                    parts.append("The drawing is nearly finished.")
+                else:
+                    amount = next(
+                        w
+                        for lim, w in ((0.3, "a quarter"), (0.42, "a third"), (0.58, "half"), (0.7, "two thirds"), (9, "three quarters"))
+                        if share < lim
+                    )
+                    parts.append(f"About {amount} of its lines are on the paper.")
+            parts.append("The picture shows the paper below you and your hand on it. Your hand covers some of the marks.")
+            if self._watch_n % 6 == 0 and subject:
+                parts.append(f"You set out to draw: {subject}.")
+            self._watch_n += 1
+            user_prompt = " ".join(parts)
             caption = query_model(
                 prompt=user_prompt,
                 model=_cfg.MODEL_NAME,
-                image=__import__('utils.image_tokens', fromlist=['sized_jpeg']).sized_jpeg(buf.tobytes(), 1024),  # Sep 12: full detail, as the old floor gave
+                image=__import__("utils.image_tokens", fromlist=["sized_jpeg"]).sized_jpeg(
+                    buf.tobytes(), 1024
+                ),  # Sep 12: full detail, as the old floor gave
                 system_prompt=system_prompt,
                 timeout=60,
                 log_dir=MOOD_SNAPSHOT_FOLDER,
-                # Same anti-loop samplers as normal captions — this path had
-                # temperature only; with nothing penalizing repeats it chanted
-                # ("I am the one who waits. The silence is all there is." x4
-                # inside one caption, July 9)
+                # The caption's own samplers (Dec 21). This path kept
+                # repeat_penalty 1.15 after the caption dropped it on Aug 28,
+                # and over a twelve-minute drawing it taxed the period and the
+                # common words out of reach ("?!", "afterall", "depth-wise
+                # indeed"). See the CAPTION_REPEAT_PENALTY note in config.
                 options={
-                    "temperature": 0.8,
+                    "temperature": _cfg.CAPTION_TEMP,
+                    "top_p": _cfg.CAPTION_TOP_P,
+                    "min_p": _cfg.CAPTION_MIN_P,
                     "num_predict": 80,
-                    "repeat_penalty": 1.15,
+                    "repeat_penalty": _cfg.CAPTION_REPEAT_PENALTY,
                     "dry_multiplier": 0.85,
                     "dry_base": 1.75,
                     "dry_allowed_length": 3,
-                    "dry_penalty_last_n": 128,
+                    "dry_penalty_last_n": _cfg.CAPTION_DRY_LAST_N,
                 },
                 prompt_type="drawing_watch",
                 history=self._stream_history(),
