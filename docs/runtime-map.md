@@ -102,6 +102,7 @@ the distiller then confirmed off the machine's own echo). The cached band wants
 to be a library — dated past thoughts, diary entries, the drawing record — not
 a standing self-description. Material can sit there permanently without
 becoming an order; a trait line cannot.
+
 ## LIVE CHANGE Dec 18 2026 — the subtraction run
 
 Launched from `start_impostor.sh` (the switches default to the old behaviour in
