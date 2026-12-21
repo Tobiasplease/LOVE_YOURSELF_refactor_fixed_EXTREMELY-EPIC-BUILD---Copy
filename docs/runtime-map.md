@@ -19,6 +19,60 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## INSTRUMENTATION Dec 21 2026 — is the KV cache doing anything?
+
+`python debug/cache_stats.py [--by-type]`. Live readout: `[CACHE]` one line per
+caption, off with `LLM_CACHE_LOG=false`.
+
+`cache_prompt` has been True since the stream landed (`llama_server.py:878`,
+"the stream is a stable prefix — reuse the KV cache"). But a prefix cache ends
+at the first CHANGED token, and the SYSTEM prompt sits at position zero and
+MOVES — the mode elicitation, "You are between drawings at the moment", the
+every-`IDENTITY_EVERY_N_CAPTIONS` identity dose, the persona. If it moves,
+everything behind it is re-read however stable the stream is.
+
+Nobody could say either way: only `_query_native_video` read `usage`, and only
+to print it. The other three paths — including `_query_multi_image`, which is
+the default under `VIDEO_MODE=multi` and therefore the hot caption path —
+discarded it. All four now capture `usage.prompt_tokens` and
+`usage.prompt_tokens_details.cached_tokens` via `_usage_tokens()` and pass them
+to `log_llm_call`, which writes `prompt_tokens` / `cached_tokens` /
+`cached_frac` onto the `llm_api_call` event.
+
+**Why this is upstream of the voice, not a performance errand.** Prompt eval is
+the cost that sets the 8s cadence, and that cadence is the likeliest reason
+`CAPTION_NUM_PREDICT` is **38** — one or two sentences, 7,000 times a day, on a
+27B with 16k loaded, while `REFLECTION_NUM_PREDICT` is 320 and the reflection
+channel is the only one that has produced a real arc. North-star Principle 5
+calls 80 tokens "relics of a 7B LLaVA"; 38 is below the relic. If the cache is
+cold, the budget was cut to pay for re-reading the same self-description all
+day.
+
+**Reading the result.** Cold (<25%) → the prefix is being invalidated; the
+proposed fix is a REORDERING, not a rewrite: order the prompt strictly by rate
+of change — band 1 fixed for the session (situation, genre), band 2 changing a
+few times a day (diary, lore, drawings, place), band 3 every call (image, last
+thoughts, live event, drawing state, elicitation) — bands 1–2 in the system
+message, band 3 in the tail where the ask already lives. Warm (>60%) → prompt
+eval is not the constraint, the 38 cap is a choice to revisit on its own
+merits, and the reordering is not worth the churn.
+
+**Two caveats, both load-bearing.** The image cannot be cached and is the
+largest single chunk (1024–2048 tokens vs ~500 of self-context), so the direct
+saving is modest — the value is that the cached band can then grow cheaply,
+which is what makes Principle 5 affordable. And `STREAM_WINDOW = 24` is a
+SLIDING window: appending is cache-friendly, but dropping the oldest entry
+changes the prefix, so a sliding window is cache-hostile by construction. Let
+it grow and trim rarely.
+
+**Do not conclude that identity should therefore ride every call.** Aug 22
+measured the opposite: identity on every frame became a standing instruction
+("I invent imaginary critics…" ~180×/night elicited invented observers, which
+the distiller then confirmed off the machine's own echo). The cached band wants
+to be a library — dated past thoughts, diary entries, the drawing record — not
+a standing self-description. Material can sit there permanently without
+becoming an order; a trait line cannot.
+
 ## LIVE CHANGE Dec 8 2026 — the numeral gate covers the name slot
 
 Tests: `debug/test_invented_numerals.py`. Artist, after a week's running:

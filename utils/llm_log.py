@@ -57,6 +57,8 @@ def log_llm_call(
     prefill_tail: Optional[str] = None,
     duration_s: Optional[float] = None,
     queued_s: Optional[float] = None,
+    prompt_tokens: Optional[int] = None,
+    cached_tokens: Optional[int] = None,
 ):
     """
     Log an LLM API call for monitoring and debugging.
@@ -122,6 +124,22 @@ def log_llm_call(
         data["duration_s"] = round(duration_s, 2)
     if queued_s is not None:
         data["queued_s"] = round(queued_s, 2)
+    # HOW MUCH OF THE PROMPT THE SERVER DID NOT HAVE TO RE-READ (Dec 21).
+    # cache_prompt has been True since the stream landed, with a comment saying
+    # the stream is a stable prefix — but the cacheable prefix is whatever
+    # precedes the first changed token, and the SYSTEM prompt sits there and
+    # moves (mode elicitation, drawing state, the every-6 identity dose). Only
+    # the native-video path ever read these numbers, and only to print them, so
+    # across a run nobody could say whether the cache did anything. prompt eval
+    # is the cost that sets the cadence, and the cadence is what squeezed
+    # CAPTION_NUM_PREDICT to 38 — so this number is upstream of the voice.
+    # Aggregate with debug/cache_stats.py.
+    if prompt_tokens is not None:
+        data["prompt_tokens"] = int(prompt_tokens)
+    if cached_tokens is not None:
+        data["cached_tokens"] = int(cached_tokens)
+    if prompt_tokens and cached_tokens is not None:
+        data["cached_frac"] = round(float(cached_tokens) / float(prompt_tokens), 3)
 
     call_details = [f"[🤖{type_emoji}] {prompt_type.title()} prompt -> {model}"]
 

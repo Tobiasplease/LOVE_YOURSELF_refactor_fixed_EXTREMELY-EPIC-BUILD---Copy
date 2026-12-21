@@ -789,6 +789,29 @@ def _wait_for_drawing_completion() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _cache_log_on() -> bool:
+    try:
+        from config.config import LLM_CACHE_LOG
+
+        return bool(LLM_CACHE_LOG)
+    except Exception:
+        return False
+
+
+def _usage_tokens(data) -> tuple:
+    """(prompt_tokens, cached_tokens) from an OAI-compatible response, or
+    (None, None). llama-server reports the reused prefix as
+    usage.prompt_tokens_details.cached_tokens; the native-video path has read
+    it since August, every other path threw the whole usage block away."""
+    try:
+        u = (data or {}).get("usage") or {}
+        pt = u.get("prompt_tokens")
+        ct = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
+        return (int(pt) if pt is not None else None, int(ct) if ct is not None else None)
+    except Exception:
+        return (None, None)
+
+
 def query_llama_server(
     prompt: str,
     model: str = "",
@@ -938,6 +961,7 @@ def query_llama_server(
             response = requests.post(endpoint, json=payload, timeout=timeout)
             response.raise_for_status()
             data = response.json()
+            _pt, _ct = _usage_tokens(data)
             response_text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
 
         response_text = _clean_continuation(response_text, prefill)
@@ -959,6 +983,8 @@ def query_llama_server(
             history_len=len(effective_history or []),
             stream_mode=(_stream_mode() + ("-react" if react else "")) if effective_history else None,
             prefill_tail=prefill[-150:] if prefill else None,
+            prompt_tokens=_pt,
+            cached_tokens=_ct,
         )
 
         _note_query_outcome(None)
@@ -1110,6 +1136,7 @@ def _query_native_video(
     response = requests.post(endpoint, json=payload, timeout=timeout)
     response.raise_for_status()
     data = response.json()
+    _pt, _ct = _usage_tokens(data)
     response_text = _clean_continuation(data.get("choices", [{}])[0].get("message", {}).get("content", ""), prefill)
     _usage = data.get("usage", {}) or {}
     print(
@@ -1132,6 +1159,8 @@ def _query_native_video(
         num_frames=len(frames),
         prefill_tail=prefill[-150:] if prefill else None,
         duration_s=time.time() - _vt0,
+        prompt_tokens=_pt,
+        cached_tokens=_ct,
     )
     _note_query_outcome(None)
     return response_text
@@ -1232,9 +1261,14 @@ def _query_multi_image(
         response = requests.post(endpoint, json=payload, timeout=timeout)
         response.raise_for_status()
         data = response.json()
+        _pt, _ct = _usage_tokens(data)
         response_text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
 
     response_text = _clean_continuation(response_text, prefill)
+
+    if _cache_log_on():
+        _frac = f"{100.0 * _ct / _pt:.0f}%" if (_pt and _ct is not None) else "?"
+        print(f"[CACHE] caption prompt {_pt or '?'} tok, cached {_ct if _ct is not None else '?'} ({_frac}), {time.time() - _vt0:.1f}s")
 
     log_llm_call(
         prompt=prompt,
@@ -1251,6 +1285,8 @@ def _query_multi_image(
         num_frames=len(frames),
         prefill_tail=prefill[-150:] if prefill else None,
         duration_s=time.time() - _vt0,
+        prompt_tokens=_pt,
+        cached_tokens=_ct,
     )
 
     _note_query_outcome(None)
@@ -1378,6 +1414,7 @@ def _query_superframe(
         response = requests.post(endpoint, json=payload, timeout=timeout)
         response.raise_for_status()
         data = response.json()
+        _pt, _ct = _usage_tokens(data)
         response_text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
 
     response_text = _clean_continuation(response_text, prefill)
@@ -1397,6 +1434,8 @@ def _query_superframe(
         num_frames=len(frames),
         prefill_tail=prefill[-150:] if prefill else None,
         duration_s=time.time() - _vt0,
+        prompt_tokens=_pt,
+        cached_tokens=_ct,
     )
 
     return response_text
