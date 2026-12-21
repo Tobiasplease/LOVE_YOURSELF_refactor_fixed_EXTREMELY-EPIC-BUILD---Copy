@@ -1013,6 +1013,16 @@ CAPTION_DRY_LAST_N = int(os.getenv("CAPTION_DRY_LAST_N", 384))
 # systems could do a single word or '…'"): the 80-token default trimmed to ~55 words
 # and the window taught that length back (mean 59 words; 5 of 109 captions under two
 # sentences; zero one-word thoughts). Budgets now shape a thought, not a paragraph.
+# PROMPT-CACHE READOUT (Dec 21). cache_prompt has been on since the stream
+# landed, and nothing has ever read back whether it worked: only the
+# native-video path looked at usage, and only to print it. The cacheable span
+# ends at the first changed token, and the SYSTEM prompt sits at position zero
+# and moves (mode elicitation, drawing state, the every-6 identity dose), so
+# the stream's stability behind it may be buying nothing. prompt eval is what
+# sets the cadence, and the cadence is the reason this budget is 38.
+# One line per caption; turn it off once the question is answered.
+LLM_CACHE_LOG = os.getenv("LLM_CACHE_LOG", "true").lower() in ("true", "1", "yes")
+
 CAPTION_NUM_PREDICT = int(os.getenv("CAPTION_NUM_PREDICT", 38))  # one or two sentences
 CAPTION_NUM_PREDICT_INWARD = int(os.getenv("CAPTION_NUM_PREDICT_INWARD", 70))  # inward / close-look beats
 # Dec 8: a short look before speaking (utils/llama_server._apply_caption_thinking).
