@@ -49,6 +49,37 @@ Seen in the same run, untouched: the drawing fired five minutes after boot
 with reason "startup" and no want; mood sat at its floor (0.25) for the whole
 drawing; three captions in a row opened "Three days." off the wake-up line.
 
+## LIVE CHANGE Dec 21 2026 (evening) — single marks in the stream; the memory beat fires once
+
+- **`Captioner._stream_push` stores single marks.** Runs of `?`/`!` collapse to
+  the first mark and runs of spaces to one, in the stored copy only. The window
+  is what the next line imitates: the "?!" register of run d6b7d6fb survived a
+  restart through the saved stream. Replay evidence, 6 samples an arm
+  (`debug/test_stream_form.py d6b7d6fb drawing_watch`): that window gave 7
+  doubled marks and 15 questions, the same text with single marks 0 and 6.
+  Presence penalty is not the source: 0.6 against 0.0 from one live window, 8
+  samples each, gave no doubled marks either way and the same lowercase run-on.
+- **The memory beat is stamped when its call returns** (`last_memory_mode_time`).
+  It was stamped with the cycle's start time; a call that waited minutes behind
+  the drawing's GPU handoff left the stamp stale and the identical ask fired
+  again on the next cycle (16:42 and 17:11). The second answer invented a woman
+  opening the curtain.
+
+Cache readings from the same evening (no code change yet):
+- Captions reuse 0% of their prompt; 2,200 to 7,500 prompt tokens a call, read
+  at about 1.35 ms a token (3 to 10 s), then about 36 tokens a second out.
+  The clip is most of it: system prompt plus stream is 400 to 750 tokens, so a
+  perfectly ordered prefix saves under a second a call.
+- An identical image IS reused: the same request twice cached 2,681 of 2,685
+  tokens. So a follow-up turn appended to the caption that was just made costs
+  about half a second of model time (79 new tokens read, 2 written) and still
+  has the clip in view. Constrained with `grammar`, it answers in one token.
+- Most calls log `selected slot by LRU` and then save a 0.5 to 0.9 GB state
+  into the server's RAM prompt cache, evicting the oldest: about 0.4 to 0.7 s
+  between slot pick and launch against 0.06 s when the slot is reused. Whether
+  that RAM cache ever pays (it may be what lets a follow-up survive an
+  interleaved call) is not yet measured; do not pass `--cache-ram 0` blind.
+
 ## INSTRUMENTATION Dec 21 2026 — is the KV cache doing anything?
 
 `python debug/cache_stats.py [--by-type]`. Live readout: `[CACHE]` one line per

@@ -246,6 +246,13 @@ class Captioner(MemoryMixin):
         echo/erosion machinery churned — 89 spoken-not-stored + 58 erosions
         in 31 min fighting what storage had admitted)."""
         t = (text or "").strip()
+        # Dec 21: the window's punctuation is copied by the next line. One
+        # drawing's worth of "?!" and "??" (run d6b7d6fb) rode the saved
+        # stream across a restart and was still being imitated ten minutes
+        # later; the same window with single marks gave none in six replays
+        # (debug/test_stream_form.py). Display and logs keep what was said.
+        t = re.sub(r"([?!])[?!]+", r"\1", t)
+        t = re.sub(r"[ \t]{2,}", " ", t)
         try:
             from config.config import SEAM_MODE as _sm
         except Exception:
@@ -2435,6 +2442,12 @@ class Captioner(MemoryMixin):
                             prompt_type="memory",
                             history=self._stream_history(),
                         )
+                        # Dec 21: stamp the beat when it RETURNS. `now` is taken at the
+                        # top of the cycle, and a call that queues behind the drawing's
+                        # GPU handoff for minutes left a stale stamp, so the same ask
+                        # fired again on the next cycle (16:42 and 17:11 today). The
+                        # second answer to an unchanged ask invented an event.
+                        self.last_memory_mode_time = time.time()
                         # Sep 12 14:00: memory mode was the one mouth with no strippers — its
                         # caption went to the stream and the feed raw ("13:55 — The small, dark
                         # thing…" stored with its stamp; a stored stamp is the seed that bred
