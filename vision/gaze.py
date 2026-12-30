@@ -63,13 +63,77 @@ _hold_tilt = 90.0
 _last_motion_ts = 0.0  # last time the commanded pose changed by more than a hair
 _pose_history = deque(maxlen=240)  # (t, pan, tilt) as commanded
 
+# Dec 21 (late): the stop was a dead halt and a held gaze was frozen. The head
+# now coasts to rest over GAZE_HOLD_EASE_S in the direction it was travelling
+# (speed falls as (1 - t/T)^2, so it covers a third of speed x T, never passes
+# its rest point and arrives with no speed left), and a held gaze sways slowly
+# around the rest point. Sway per emotion state: (share of GAZE_HOLD_SWAY_DEG
+# as pan peak, pan period in seconds). Tilt is 0.7 of pan, a quarter turn out
+# of phase, on a period 1.3 times as long, so the path does not repeat as a line.
+HOLD_SWAY = {
+    "energized_engaged": (1.5, 10.0),
+    "alert_curious": (1.25, 11.0),
+    "calm_observant": (1.0, 13.0),
+    "quiet_detached": (0.7, 15.0),
+    "withdrawn_distant": (0.4, 18.0),
+}
+HOLD_SWAY_TILT_SHARE = 0.7
+HOLD_SWAY_TILT_PERIOD_MULT = 1.3
+HOLD_SWAY_RAMP_S = 3.0  # the sway grows from nothing over this long once the head is at rest
+HOLD_COAST_MAX_SPEED = 12.0  # deg/s; the speed the coast starts from is capped here
+_hold_t0 = 0.0
+_hold_ease_s = 0.0
+_hold_from = (90.0, 90.0)
+_hold_vel = (0.0, 0.0)
+_hold_base = (90.0, 90.0)  # where the head rests, before the sway is added
+_hold_base_motion_ts = 0.0
+_sway_t = 0.0
+_sway_phase = 0.0
+_sway_amp = 0.0
+_sway_dir = (1.0, 1.0)
+
+
+def _recent_velocity(now: float, window_s: float = 0.2) -> tuple:
+    """Commanded (pan, tilt) speed in deg/s over the last window_s."""
+    if len(_pose_history) < 2:
+        return 0.0, 0.0
+    t1, p1, q1 = _pose_history[-1]
+    if now - t1 > window_s:
+        return 0.0, 0.0
+    t0, p0, q0 = t1, p1, q1
+    for ts, pan, tilt in reversed(_pose_history):
+        if t1 - ts > window_s:
+            break
+        t0, p0, q0 = ts, pan, tilt
+    if t1 - t0 < 0.02:
+        return 0.0, 0.0
+    cap = HOLD_COAST_MAX_SPEED
+    return max(-cap, min(cap, (p1 - p0) / (t1 - t0))), max(-cap, min(cap, (q1 - q0) / (t1 - t0)))
+
 
 def hold(max_s: float = 45.0) -> None:
-    """Stop where the head is and stay until release_hold() or max_s."""
+    """Come to rest near where the head is and stay until release_hold() or max_s."""
     global _hold_until, _hold_pan, _hold_tilt
-    if _hold_until <= time.time():
-        _hold_pan, _hold_tilt = physics_state.pan, physics_state.tilt
-    _hold_until = time.time() + max_s
+    global _hold_t0, _hold_ease_s, _hold_from, _hold_vel, _hold_base, _hold_base_motion_ts, _sway_t, _sway_phase, _sway_amp, _sway_dir
+    now = time.time()
+    if _hold_until <= now:
+        from config.config import GAZE_HOLD_EASE_S
+
+        _hold_from = (physics_state.pan, physics_state.tilt)
+        _hold_vel = _recent_velocity(now)
+        moving = abs(_hold_vel[0]) + abs(_hold_vel[1]) > 0.1
+        _hold_ease_s = max(0.0, GAZE_HOLD_EASE_S) if moving else 0.0
+        if GAZE_HOLD_EASE_S > 0:
+            _hold_pan = clamp(_hold_from[0] + _hold_vel[0] * _hold_ease_s / 3.0, PAN_MIN, PAN_MAX)
+            _hold_tilt = clamp(_hold_from[1] + _hold_vel[1] * _hold_ease_s / 3.0, TILT_MIN, TILT_MAX)
+        else:
+            _hold_pan, _hold_tilt = _hold_from
+        _hold_base = _hold_from
+        _hold_base_motion_ts = _last_motion_ts
+        _sway_t = _sway_phase = _sway_amp = 0.0
+        _sway_dir = tuple((1.0 if v > 0 else -1.0) if abs(v) > 0.1 else random.choice((-1.0, 1.0)) for v in _hold_vel)
+        _hold_t0 = now
+    _hold_until = now + max_s
 
 
 def release_hold() -> None:
@@ -82,8 +146,50 @@ def is_held() -> bool:
 
 
 def settled_for() -> float:
-    """Seconds since the commanded pose last moved."""
-    return time.time() - _last_motion_ts
+    """Seconds the head has been at rest. While held: since the coast ended
+    and the rest point stopped moving (the sway does not count as motion).
+    Otherwise: since the commanded pose last moved."""
+    now = time.time()
+    if _hold_until > now:
+        return max(0.0, now - max(_hold_base_motion_ts, _hold_t0 + _hold_ease_s))
+    return now - _last_motion_ts
+
+
+def _held_pose(now: float, dt: float, emotion_state: str) -> tuple:
+    """The commanded (pan, tilt) for one step of a hold: the coast to rest,
+    then the rest point plus the sway."""
+    global _hold_base, _hold_base_motion_ts, _sway_t, _sway_phase, _sway_amp
+    from config.config import GAZE_HOLD_EASE_S, GAZE_HOLD_SWAY_DEG
+
+    ps = physics_state
+    if GAZE_HOLD_EASE_S > 0:
+        left = 1.0 - min(1.0, (now - _hold_t0) / _hold_ease_s) if _hold_ease_s > 0 else 0.0
+        base = (_hold_pan - (_hold_pan - _hold_from[0]) * left**3, _hold_tilt - (_hold_tilt - _hold_from[1]) * left**3)
+        ps.pan_velocity = ps.tilt_velocity = 0.0
+        ps.last_update_time = now
+    else:
+        ps.pan, ps.tilt = _hold_base
+        ps.pan_target, ps.tilt_target = _hold_pan, _hold_tilt
+        base = update_physics_step(dt, is_tracking=False, is_still=True)
+    if abs(base[0] - _hold_base[0]) + abs(base[1] - _hold_base[1]) > 0.05:
+        _hold_base_motion_ts = now
+    _hold_base = base
+    if GAZE_HOLD_SWAY_DEG <= 0:
+        return base
+    if now < max(_hold_base_motion_ts, _hold_t0 + _hold_ease_s):
+        return base
+    step = max(0.0, min(dt, 0.1))
+    share, period = HOLD_SWAY.get(emotion_state, HOLD_SWAY["calm_observant"])
+    if _sway_t <= 0:
+        _sway_amp = GAZE_HOLD_SWAY_DEG * share
+    _sway_amp += (GAZE_HOLD_SWAY_DEG * share - _sway_amp) * min(1.0, step / 2.0)  # a change of mood reaches the sway over a couple of seconds
+    _sway_t += step
+    _sway_phase += 2 * math.pi * step / period
+    ramp = min(1.0, _sway_t / HOLD_SWAY_RAMP_S)
+    grown = _sway_amp * ramp * ramp * (3.0 - 2.0 * ramp)
+    pan = base[0] + _sway_dir[0] * grown * math.sin(_sway_phase)
+    tilt = base[1] + _sway_dir[1] * grown * HOLD_SWAY_TILT_SHARE * math.sin(_sway_phase / HOLD_SWAY_TILT_PERIOD_MULT + math.pi / 2)
+    return clamp(pan, PAN_MIN, PAN_MAX), clamp(tilt, TILT_MIN, TILT_MAX)
 
 
 def pose_at(t: float) -> tuple:
@@ -1057,11 +1163,10 @@ def _update_gaze(frame, face_box, current_emotion_state="calm_observant", yolo_p
         print("[👁️] Drawing transition complete - resuming normal gaze")
 
     if _hold_until > now:
-        physics_state.pan_target = _hold_pan
-        physics_state.tilt_target = _hold_tilt
-        pan, tilt = update_physics_step(dt, is_tracking=False, is_still=True)
-        servo_x = pan
-        servo_y = tilt
+        pan, tilt = _held_pose(now, dt, current_emotion_state)
+        physics_state.pan = servo_x = pan
+        physics_state.tilt = servo_y = tilt
+        physics_state.pan_target, physics_state.tilt_target = pan, tilt
         if face_box is not None:
             last_seen_time = now
         return face_box is not None, int(servo_x + 0.5), int(servo_y + 0.5)

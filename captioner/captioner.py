@@ -681,14 +681,15 @@ class Captioner(MemoryMixin):
             from config import config as _cfg
             from vision import gaze as _gaze
 
+            if _cfg.GAZE_SETTLED_CLIPS:
+                free_for = time.time() - getattr(self, "_eye_released_at", 0.0)
+                if free_for < _cfg.GAZE_FREE_MIN_S:
+                    time.sleep(_cfg.GAZE_FREE_MIN_S - free_for)
             t0 = time.time()
             start = _gaze.pose_at(t0)
             self._eye_cycle = {"t0": t0, "pan0": start[0], "tilt0": start[1], "held": False}
             if not _cfg.GAZE_SETTLED_CLIPS:
                 return None
-            free_for = t0 - getattr(self, "_eye_released_at", 0.0)
-            if free_for < _cfg.GAZE_FREE_MIN_S:
-                time.sleep(_cfg.GAZE_FREE_MIN_S - free_for)
             self._eye_cycle["free_s"] = round(min(time.time() - getattr(self, "_eye_released_at", 0.0), 999.0), 1)
             _gaze.hold(_cfg.GAZE_HOLD_MAX_S)
             self._eye_cycle["held"] = True

@@ -98,6 +98,12 @@ GAZE_HOLD_MAX_S = float(os.getenv("GAZE_HOLD_MAX_S", 45.0))  # a hold nobody rel
 # live run, 86c5014c: seven of fourteen looks began with no wait at all), so it
 # never moved. The head is free for at least this long between looks.
 GAZE_FREE_MIN_S = float(os.getenv("GAZE_FREE_MIN_S", 3.0))
+# Dec 21 (late): the stop is eased and a held gaze sways. The head coasts to
+# rest over GAZE_HOLD_EASE_S (0 = the dead halt of stage 1). While held it
+# drifts around the rest point, GAZE_HOLD_SWAY_DEG of pan at peak in the calm
+# state (0 = off); vision/gaze.py HOLD_SWAY scales it per emotion state.
+GAZE_HOLD_EASE_S = float(os.getenv("GAZE_HOLD_EASE_S", 0.5))
+GAZE_HOLD_SWAY_DEG = float(os.getenv("GAZE_HOLD_SWAY_DEG", 1.0))
 # Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
 # the frames before the server pairs them into super-frames; CRF 16 at
 # "veryfast" keeps the detail for a few ms more. Defaults are the old encode.

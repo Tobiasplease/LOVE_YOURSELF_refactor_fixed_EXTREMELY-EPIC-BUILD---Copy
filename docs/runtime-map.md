@@ -101,6 +101,17 @@ Design and evidence: `docs/gaze-rework-dec21.md`. Switch: `GAZE_SETTLED_CLIPS`
   between looks; without it, back-to-back captions re-held it at once and it
   never moved (run 86c5014c: 13 of 14 looks with 0.0 degrees of travel, seven
   of them starting with no wait).
+- **Eased stop and sway** (`GAZE_HOLD_EASE_S` 0.5, `GAZE_HOLD_SWAY_DEG` 1.0):
+  the head coasts to rest in the direction it was travelling instead of a dead
+  halt, then sways slowly around the rest point (`HOLD_SWAY` in
+  `vision/gaze.py` scales it per emotion state; tilt 0.7 of pan, out of
+  phase). Fastest sway is about 0.6 deg/s, under a pixel in one exposure.
+  `settled_for()` ignores the sway. Either setting at 0 restores the old stop.
+- **Fixed Dec 30:** the free-window sleep ran after the look's start time and
+  deadline were taken, so it ate 3 of the 4 s settle budget: in run 70dfb84c
+  59 of 87 looks got no settled clip frames and fell back to the old picker,
+  and `moved_deg` counted the free travel (median 20 deg). The sleep now comes
+  first.
 - **First live numbers (86c5014c, 14 looks):** travel during a look 0.0 degrees
   on 13 (the 14th outlasted the 45 s hold), every clip 4 frames over 1.6 s
   with no ego-motion flagged, settle wait about 2.5 to 3.9 s when the head had
