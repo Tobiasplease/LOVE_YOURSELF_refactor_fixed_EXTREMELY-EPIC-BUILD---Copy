@@ -122,6 +122,7 @@ GAZE_BODY_DEAD_ZONE = float(os.getenv("GAZE_BODY_DEAD_ZONE", 0.12))
 GAZE_BODY_LINGER_S = float(os.getenv("GAZE_BODY_LINGER_S", 3.0))
 GAZE_IGNORE_FACE_S = float(os.getenv("GAZE_IGNORE_FACE_S", 45.0))  # after the model looks away from someone
 GAZE_IGNORE_BODY_S = float(os.getenv("GAZE_IGNORE_BODY_S", 120.0))
+GAZE_PERSON_QUIET_S = float(os.getenv("GAZE_PERSON_QUIET_S", 180.0))  # capture lines only after nobody was seen this long
 GAZE_MOTION_REFLEX = os.getenv("GAZE_MOTION_REFLEX", "true").lower() == "true"
 GAZE_MOTION_DIFF = int(os.getenv("GAZE_MOTION_DIFF", 30))  # grey levels, on a 96x54 blurred frame
 GAZE_MOTION_MIN_SHARE = float(os.getenv("GAZE_MOTION_MIN_SHARE", 0.004))

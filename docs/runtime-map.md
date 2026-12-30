@@ -54,6 +54,15 @@ closed loop, no servos).
   `followup`, with ms and cached tokens). Video captions only; never during a
   drawing.
 - **Fallback wander** only when the follow-up is not acting (`GAZE_WANDER_*`).
+- **Quieter people (Dec 30 evening, after run 1e982c9b):** the face/body
+  handover was already silent, but "Someone is in view…" came 9 times in 36
+  minutes (each time the 2-minute ignore ran out after the model looked away)
+  and the movement reflex fired every ~10 s on the person being ignored (37
+  motion looks), undoing the look-away. Now a capture is announced only when
+  nobody was seen for `GAZE_PERSON_QUIET_S` (180 s), its loss only if the
+  capture was announced, and there is no movement reflex while a person is in
+  view. First live numbers: follow-up 0.9 s median, 97% of the prompt cached,
+  0 errors, answers spread (stay 3 of 9 in the first stretch).
 - **What the caption is told** (registry `gaze.*`, one line, said once, cleared
   when a caption carrying it comes back): what took the head ("A face came into
   view, and your eyes went to it."), what it lost, its own turn ("You turned

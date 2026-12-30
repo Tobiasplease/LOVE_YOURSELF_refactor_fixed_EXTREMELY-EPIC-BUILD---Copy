@@ -122,6 +122,14 @@ check("'them' takes the head back", fixation.current()["kind"] == "body", fixati
 lines = run(cfg.GAZE_BODY_LINGER_S + 1)
 check("lost body comes to rest", fixation.current()["kind"] == "place", fixation.current()["kind"])
 check("loss is said", any("lost sight" in s for s in lines), lines)
+lines = run(3, body_at=(80, 120))
+check("back within minutes: followed, not announced", fixation.current()["kind"] == "body" and not lines, lines)
+lines = run(cfg.GAZE_BODY_LINGER_S + 1)
+check("and its loss is not announced either", fixation.current()["kind"] == "place" and not lines, lines)
+fixation._motion_last = 0.0
+lines = run(4, body_at=(75, 115), spots=[(70, 100, 40)])
+check("no movement reflex while a person is in view", fixation.current()["kind"] != "motion", fixation.current())
+run(cfg.GAZE_BODY_LINGER_S + 1)
 
 # a still view, then something moves at the picture's lower right
 here = pose()

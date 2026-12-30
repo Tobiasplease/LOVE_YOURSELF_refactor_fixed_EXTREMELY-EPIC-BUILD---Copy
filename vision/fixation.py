@@ -56,6 +56,7 @@ _motion_ring = deque()
 _motion_hits = 0
 _motion_last = 0.0
 _wander_after = 45.0
+_announced = False  # a capture line was said and its loss line has not been
 
 _EDGES_MIN = (1, 2, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240)
 
@@ -197,10 +198,14 @@ def _sudden_motion(frame, now: float, head_quiet: bool):
 
 def step(now: float, frame, face_box, person_bbox, held: bool, pose_then: tuple, head_quiet: bool) -> dict:
     """One frame. Returns the fixation to steer toward."""
-    global _face_last_seen, _body_last_seen, _body_seen_since, _pending, _motion_last, _wander_after
+    global _face_last_seen, _body_last_seen, _body_seen_since, _pending, _motion_last, _wander_after, _announced
     with _lock:
         h, w = frame.shape[:2] if frame is not None else (720, 1280)
         kind = _fix["kind"]
+        # Dec 30: a capture is announced only when nobody has been seen for
+        # GAZE_PERSON_QUIET_S; a face dropping to the body and back, or the
+        # head returning to someone it looked away from, stays silent.
+        fresh = now - max(_face_last_seen, _body_last_seen) > cfg.GAZE_PERSON_QUIET_S
         face_ok = face_box is not None and now >= _ignore_face_until
         body_ok = person_bbox is not None and now >= _ignore_body_until
         if face_box is not None:
@@ -215,8 +220,9 @@ def step(now: float, frame, face_box, person_bbox, held: bool, pose_then: tuple,
             dx, dy, fw = _bbox_offset(face_box, w, h)
             if kind != "face":
                 _set("face", *_picture_to_pose(pose_then[0], pose_then[1], dx, dy), "reflex", now)
-                if kind != "body":
+                if kind != "body" and fresh:
                     _say("gaze.face-found")
+                    _announced = True
             _follow(dx, dy, cfg.GAZE_FACE_DEAD_ZONE + 0.4 * fw, 0.5, pose_then)
         elif kind == "face":
             lost = now - _face_last_seen
@@ -224,20 +230,33 @@ def step(now: float, frame, face_box, person_bbox, held: bool, pose_then: tuple,
                 _set("body", _fix["pan"], _fix["tilt"], "reflex", now)
             elif lost > cfg.GAZE_FACE_GRACE_S + cfg.GAZE_FACE_LINGER_S:
                 _set("place", _fix["pan"], _fix["tilt"], "lost", now)
-                _say("gaze.face-lost")
+                if _announced:
+                    _say("gaze.face-lost")
+                    _announced = False
         elif body_ok and kind != "body" and now - _body_seen_since >= cfg.GAZE_BODY_CAPTURE_S:
             dx, dy, _ = _bbox_offset(person_bbox, w, h, aim_y=0.25)
             _set("body", *_picture_to_pose(pose_then[0], pose_then[1], dx, dy), "reflex", now)
-            _say("gaze.body-found")
+            if fresh:
+                _say("gaze.body-found")
+                _announced = True
         if _fix["kind"] == "body":
             if body_ok:
                 dx, dy, _ = _bbox_offset(person_bbox, w, h, aim_y=0.25)
                 _follow(dx, dy, cfg.GAZE_BODY_DEAD_ZONE, 0.15, pose_then)
             elif now - _body_last_seen > cfg.GAZE_BODY_LINGER_S:
                 _set("place", _fix["pan"], _fix["tilt"], "lost", now)
-                _say("gaze.person-lost")
+                if _announced:
+                    _say("gaze.person-lost")
+                    _announced = False
 
-        if _fix["kind"] in ("place", "motion") and now - _motion_last > cfg.GAZE_MOTION_REFRACTORY_S and cfg.GAZE_MOTION_REFLEX:
+        # People have their own reflex: while one is in view (followed or
+        # looked away from), their movement does not count as sudden.
+        if (
+            _fix["kind"] in ("place", "motion")
+            and now - _motion_last > cfg.GAZE_MOTION_REFRACTORY_S
+            and cfg.GAZE_MOTION_REFLEX
+            and not person_in_view(now)
+        ):
             spot = _sudden_motion(frame, now, head_quiet)
             if spot is not None:
                 _motion_last = now
