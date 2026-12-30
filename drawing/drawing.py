@@ -277,6 +277,12 @@ class DrawingController:
         )
         if verdict:
             self._startup_drawing_done = True
+            try:
+                from utils.state_manager import state_manager
+
+                state_manager.drawing_trigger = {"reason": reason, "ts": time.time()}  # read by prompts._want_line
+            except Exception:
+                pass
         return verdict
 
     def register_drawing(self, prompt: str) -> None:

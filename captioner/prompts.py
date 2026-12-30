@@ -1203,6 +1203,38 @@ def get_reflection_system_prompt(subject: str = "") -> str:
     return base
 
 
+def _want_line(desire: str, since: float) -> str:
+    """The live want, with how much weight it has earned (Dec 30, artist: the
+    want should hold the drawing more loosely, by how strong it is). Strength
+    is measured, never asserted: whether this want is what started the
+    drawing, and how often later distillations came back to it. A want said
+    once that did not start the drawing reads as said once."""
+    affirmed, called = 0, False
+    try:
+        from utils.want_ledger import want_ledger
+
+        affirmed = int((want_ledger.current_facts() or {}).get("affirmed", 0))
+    except Exception:
+        pass
+    try:
+        from utils.state_manager import state_manager
+
+        trig = getattr(state_manager, "drawing_trigger", None) or {}
+        called = trig.get("reason") == "desire" and time.time() - float(trig.get("ts", 0)) < 1800
+    except Exception:
+        pass
+    when = _age_phrase(since) if since else "a while ago"
+    if not called and affirmed == 0:
+        return f"Once, {when}, you wrote: \"{desire}\""
+    times = {1: "once", 2: "twice"}.get(affirmed, f"{affirmed} times")
+    line = f"Since {when}, you've wanted: {desire}"
+    if affirmed:
+        line += f"\nYou have come back to this want {times} since."
+    if called:
+        line += "\nThis want is why you are drawing now."
+    return line
+
+
 def _age_phrase(timestamp: float) -> str:
     """Rough temporal framing for quoted past thoughts — keeps memory marked
     as memory (would-it-lie test)."""
@@ -2661,8 +2693,7 @@ def stream_drawing_analysis(memory_ref, extra: Optional[str] = None, image_path:
         persona = (context_compressor.core_facts.get("self", "") or "").strip()
         if desire:
             since = context_compressor.introspective_state.get("desire_since", 0.0)
-            age = f"Since {_age_phrase(since)}, " if since else "For a while now, "
-            id_lines.append(f"{age}you've wanted: {desire}")
+            id_lines.append(_want_line(desire, since))
             seen.add(desire.lower())
         else:
             spent = context_compressor.introspective_state.get("last_spent_desire") or {}
@@ -2834,11 +2865,11 @@ def stream_drawing_analysis(memory_ref, extra: Optional[str] = None, image_path:
             "one thing in it, a person, something remembered, something that exists only in your "
             "head. Register is free too: one small thing studied closely on empty paper, or a whole "
             "scene built up in detail. "
-            "Say the one image concretely, in your own plain words, first person — a few sentences: "
+            "Say the drawing concretely, in your own plain words, first person — a few sentences: "
             "what it is, and how it should sit on the paper."
         )
     )
-    intent_prompt = "\n\n".join(materials + ["Out of all of this — what do you need to draw right now? Name the one image."])
+    intent_prompt = "\n\n".join(materials + ["Out of all of this — what do you need to draw right now? Name the drawing."])
 
     intent = query_model(
         prompt=intent_prompt,

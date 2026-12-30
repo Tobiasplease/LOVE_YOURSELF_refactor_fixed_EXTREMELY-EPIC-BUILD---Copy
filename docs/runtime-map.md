@@ -19,6 +19,24 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## CHANGED Dec 30 2026 — the drawing holds its want by how strong it is
+
+Artist: drawings have narrowed to single isolated objects (the cup, Dec 30).
+No single-object rule is live; the subject came from a want said once eight
+minutes before a startup-triggered drawing, which the stocktake repeated and
+the intent shrank. In `stream_drawing_analysis` (`captioner/prompts.py`):
+
+- `_want_line` states the want's weight as measured facts. Said once and not
+  what started the drawing: `Once, {when}, you wrote: "{want}"`. Otherwise the
+  old `Since {when}, you've wanted: {want}`, plus "You have come back to this
+  want {n} since." (want ledger `affirmed`) and "This want is why you are
+  drawing now." when the trigger reason was `desire`
+  (`state_manager.drawing_trigger`, set in `drawing.py` when a trigger fires).
+  Of 9 wants in the ledger, 8 were never affirmed.
+- The intent asks for "the drawing", not "the one image".
+- Left alone on purpose: the stocktake (artist: a "what's missing" question
+  risks a binary), and pre-wipe drawing memory stays out.
+
 ## BUILT Dec 30 2026 — one owner for the head (gaze rework stages 2-4)
 
 Switches: `GAZE_MODE=fixation` and `GAZE_FOLLOWUP=act` (both on in
