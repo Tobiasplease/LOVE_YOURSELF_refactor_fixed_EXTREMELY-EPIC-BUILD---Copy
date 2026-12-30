@@ -20,6 +20,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 from event_logging.event_logger import log_json_entry
 from event_logging.log_type import LogType
 from utils.continuity import describe_duration, now
+from utils.stream_form import stored_form
 
 # constants shared with Captioner
 MAX_MEMORY_ENTRIES: int = 30
@@ -62,7 +63,7 @@ class MemoryMixin:
         ts = int(now())
         entry = {
             "timestamp": ts,
-            "text": text.strip(),
+            "text": stored_form(text),  # Dec 30: the stored copy (utils/stream_form.py)
             "mood": mood,
             "image": file,
             "type": memory_type,

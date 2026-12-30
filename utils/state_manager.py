@@ -214,6 +214,12 @@ class StateManager:
 
             # Restore recent memory
             recent_memory = cap_state.get("recent_memory", [])
+            from utils.stream_form import stored_form
+
+            for _m in recent_memory:  # Dec 30: saved lines get the stored form too
+                if isinstance(_m, dict) and _m.get("text"):
+                    _m["text"] = stored_form(_m["text"])
+            recent_memory = [m for m in recent_memory if not isinstance(m, dict) or m.get("text")]
             captioner.memory_queue = deque(recent_memory, maxlen=30)
 
             # Set session start to NOW (when we actually restart), not old save time

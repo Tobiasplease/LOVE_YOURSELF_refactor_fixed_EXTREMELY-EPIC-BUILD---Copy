@@ -251,8 +251,11 @@ class Captioner(MemoryMixin):
         # stream across a restart and was still being imitated ten minutes
         # later; the same window with single marks gave none in six replays
         # (debug/test_stream_form.py). Display and logs keep what was said.
-        t = re.sub(r"([?!])[?!]+", r"\1", t)
-        t = re.sub(r"[ \t]{2,}", " ", t)
+        from utils.stream_form import stored_form
+
+        t = stored_form(t)  # Dec 30: counted seconds join the doubled marks (utils/stream_form.py)
+        if not t:
+            return
         try:
             from config.config import SEAM_MODE as _sm
         except Exception:

@@ -19,6 +19,19 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## CHANGED Dec 30 2026 — counted seconds leave the stored lines
+
+"37 seconds since i last moved" appeared at 16:04 (run 1e982c9b) with no
+seconds in any prompt and no clock stamp from the server (patch confirmed
+loaded), and became an opening template carried across restarts: in run
+096d8f85, 5 of 20 captions opened with a count, and the saved stream tail and
+recent memory held "25 seconds. nobody stood up", "105 seconds ago i was
+asking", "45 seconds.". `utils/stream_form.stored_form` (used by
+`_stream_push`, `MemoryMixin` memory entries and the saved-state restore)
+drops a short leading count sentence and the numeral of any other count; it
+also holds the Dec 21 collapse of doubled ? and !. Spoken and logged text is
+unchanged.
+
 ## CHANGED Dec 30 2026 — the drawing holds its want by how strong it is
 
 Artist: drawings have narrowed to single isolated objects (the cup, Dec 30).
