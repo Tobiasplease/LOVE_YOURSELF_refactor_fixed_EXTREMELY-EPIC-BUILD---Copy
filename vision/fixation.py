@@ -343,7 +343,10 @@ def _apply(answer: str, now: float) -> None:
         _say("gaze.left-them")
         return
     _set("place", pan, tilt, "model", now, label=answer)
-    _say("gaze.chosen-further" if answer in FURTHER else "gaze.chosen-region", where=answer.replace("further ", ""))
+    if answer in FURTHER:
+        _say("gaze.chosen-further", where=answer.replace("further ", ""))
+    else:
+        _say("gaze.chosen-region", where={"up": "top", "down": "bottom"}.get(answer, answer))
 
 
 # ---- what the next caption is told ----------------------------------------

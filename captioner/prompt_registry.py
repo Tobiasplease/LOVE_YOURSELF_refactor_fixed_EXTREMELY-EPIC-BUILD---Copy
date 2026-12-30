@@ -746,7 +746,7 @@ FRAGMENTS = {
     },
     "gaze.chosen-region": {
         "title": "Fixation — the machine's own turn",
-        "text": "You turned your eyes to the {where} of what you were seeing.",
+        "text": "You turned your eyes toward the {where} of what you were seeing.",
         "note": "Dec 30: the follow-up answer moved the head to a part of the picture.",
         "used_by": ["caption", "caption_blind"],
         "placeholders": ["where"],
