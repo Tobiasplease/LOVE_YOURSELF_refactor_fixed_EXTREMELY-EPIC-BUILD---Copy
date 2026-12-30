@@ -635,6 +635,15 @@ KINETIC_BUS_ENABLED = True
 KINETIC_MONITOR_UI = True  # small read-only Tk window opened by machine.py (the old hand controller's slot)
 KINETIC_CROSSFADE_S = 2.5  # seamless morph: ease into the new temperament's nearest state over this long
 KINETIC_ROTATE_S = 300  # dwell before rotating among same-state bundles (variety)
+# Dec 30: the steppers rest. Between drawings the gantry walk streamed G1
+# without pause (an estimated 140-630 moves a minute, every mood). Now it moves
+# for a stretch, then holds still for a longer one; the servos keep their life.
+# Seconds, drawn uniformly per stretch; rests are stretched in the quiet moods.
+# Startle and the paper get-clear still move it during a rest. 0 = never rest.
+KINETIC_GANTRY_ACTIVE_S = (float(os.getenv("KINETIC_GANTRY_ACTIVE_MIN_S", 40)), float(os.getenv("KINETIC_GANTRY_ACTIVE_MAX_S", 120)))
+KINETIC_GANTRY_REST_S = (float(os.getenv("KINETIC_GANTRY_REST_MIN_S", 90)), float(os.getenv("KINETIC_GANTRY_REST_MAX_S", 300)))
+KINETIC_GANTRY_REST_MOOD = {"quiet_detached": 1.5, "withdrawn_distant": 2.0, "energized_engaged": 0.6, "alert_curious": 0.8}
+KINETIC_GANTRY_RESUME_FEED = 200  # mm/min for the first move after a rest, so it drifts back instead of snapping
 # Gaze -> movement: one directional CURRENT, three coordinated effects all
 # driven by the same gaze vector and scaled by KINETIC_GAZE_STRENGTH (the
 # runtime tab's "gaze influence" slider):
