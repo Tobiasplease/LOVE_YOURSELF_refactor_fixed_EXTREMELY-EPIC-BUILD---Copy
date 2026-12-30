@@ -19,20 +19,6 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
-## BUILT Dec 30 2026 — the steppers rest between drawings
-
-The kinetic bus's gantry walk (`KINETIC_GANTRY=True`, markov chains over the
-recorded x/y takes in every mood bundle) streamed G1 without pause between
-drawings, an estimated 140-630 moves a minute. `KineticBus._gantry_rest_tick`
-(called from `_send_plan`) now alternates a moving stretch
-(`KINETIC_GANTRY_ACTIVE_S`, 40-120 s) with a still one (`KINETIC_GANTRY_REST_S`,
-90-300 s, scaled by `KINETIC_GANTRY_REST_MOOD`): about 70% still over an hour.
-The servos keep moving; startle and the paper get-clear use `_send_plan_raw`
-and still move the gantry. The first move after a rest is slowed to
-`KINETIC_GANTRY_RESUME_FEED` (200 mm/min) so it drifts back to the walk.
-Drivers: TB6600 at 2.0 A, 1/8 step since Dec 30 (were 1.0 A). GRBL `$1` (step
-idle delay) is unknown; nothing in the repo sets it.
-
 ## BUILT Dec 30 2026 — one owner for the head (gaze rework stages 2-4)
 
 Switches: `GAZE_MODE=fixation` and `GAZE_FOLLOWUP=act` (both on in

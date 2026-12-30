@@ -87,10 +87,6 @@ from config.config import (
     KINETIC_REACH_STRENGTH,
     KINETIC_REACH_TAU,
     KINETIC_ROTATE_S,
-    KINETIC_GANTRY_ACTIVE_S,
-    KINETIC_GANTRY_REST_MOOD,
-    KINETIC_GANTRY_REST_S,
-    KINETIC_GANTRY_RESUME_FEED,
     KINETIC_SAFE_ENVELOPE,
     KINETIC_SAFE_MAX_DIST,
     KINETIC_SAFE_SLEW,
@@ -494,35 +490,7 @@ class KineticBus:
         if self._ext_plan is not None:
             self._ext_plan(d, dt)
         elif self.gantry is not None and self.gantry.alive:
-            resting, resumed = self._gantry_rest_tick(time.time())
-            if resting:
-                return
-            x, y = d.get("x", 0.0), d.get("y", 0.0)
-            if resumed:
-                px, py = self.gantry.position
-                dt = max(dt or 0.2, ((x - px) ** 2 + (y - py) ** 2) ** 0.5 / KINETIC_GANTRY_RESUME_FEED * 60)
-            self.gantry.goto(x, y, dt)
-
-    def _gantry_rest_tick(self, now: float) -> Tuple[bool, bool]:
-        """Dec 30: the gantry walk alternates a moving stretch with a longer
-        still one. Returns (resting, just_resumed)."""
-        if KINETIC_GANTRY_REST_S[1] <= 0:
-            return False, False
-        until = getattr(self, "_gantry_phase_until", 0.0)
-        resting = getattr(self, "_gantry_resting", False)
-        if now < until:
-            return resting, False
-        if until == 0.0:
-            self._gantry_resting, self._gantry_phase_until = False, now + random.uniform(*KINETIC_GANTRY_ACTIVE_S)
-            return False, False
-        if resting:
-            self._gantry_resting, self._gantry_phase_until = False, now + random.uniform(*KINETIC_GANTRY_ACTIVE_S)
-            self.log("gantry rest over — the walk drifts back in")
-            return False, True
-        rest = random.uniform(*KINETIC_GANTRY_REST_S) * KINETIC_GANTRY_REST_MOOD.get(self._emotion, 1.0)
-        self._gantry_resting, self._gantry_phase_until = True, now + rest
-        self.log(f"gantry rests for {rest:.0f}s")
-        return True, False
+            self.gantry.goto(d.get("x", 0.0), d.get("y", 0.0), dt)
 
     def _send_step(self, d: Dict[str, float]):
         if self.is_drawing():  # the pen belongs to the drawing too
