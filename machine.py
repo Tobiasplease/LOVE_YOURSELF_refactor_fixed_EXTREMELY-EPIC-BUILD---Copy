@@ -1024,6 +1024,12 @@ def mood_update_thread(timestamp):
                         clean_caption = clean_caption[len("caption:") :].strip()
 
                     mood_engine.analyze_mood(clean_caption, saw_person=best_box is not None)
+                    try:
+                        from mood import situation as _situation
+
+                        _situation.tick_from(captioner)  # Dec 30: shadow only, logs "mood_situation"
+                    except Exception as e:
+                        debug_print(f"situation mood failed: {e}", "ERROR")
                     debug_print(f"Processed caption through mood analysis: {clean_caption[:100]}...", "MOOD")
 
                     # Sampled AFTER analyze_mood — the push used to run one

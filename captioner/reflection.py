@@ -572,6 +572,7 @@ class ReflectionLoop:
             pass
 
         self.last_reflection_time = time.time()
+        self.last_settled_ts = self.last_reflection_time  # a reflection that completed: mood/situation.py reads it as settling
 
         # Identity engine (north-star Reflect → Become): distill this reflection
         # into a few PLAIN ledger takeaways — a self-trait (persona), a belief, a

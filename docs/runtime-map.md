@@ -19,6 +19,31 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## SHADOW Dec 30 2026 — a mood caused by the situation; the read stops cooling the voice
+
+Audit (Dec 30): the only mood input is the LLM read inside the compression
+call, which reads the machine's own captions, so it is circular (since Nov 20
+about 88% neutral, 75% settled; the caption mood scalar only ever took 0.25,
+0.5, 0.54, 0.75). Its one live path to the voice, arousal -> caption
+temperature, mostly COOLED it (settled ~0.83, drained ~0.76). The felt words
+left the caption on Dec 18 (`CAPTION_FELT_WORDS=false`).
+
+- **Test:** `AROUSAL_TEMP_SPAN=0` in `start_impostor.sh`: the read no longer
+  moves caption temperature. (The felt loop's arousal -> token budget is
+  untouched.) Compare "?" and "!" shares with the Dec 30 baseline: "?" 5-9%,
+  "!" 0%.
+- **Shadow:** `mood/situation.py`, ported from `utils/mood.py` on
+  `rebuild/every-frame` (Sep 6). Valence/arousal with inertia (tau 600/300 s),
+  pulled by the read and by the situation: hours awake, hours with no one seen
+  (gaze sightings or the presence belief), stillness (`_world_change_ts`),
+  night, refusals (`_loop_hits`, `_skip_streak`), a completed reflection
+  (`reflection_loop.last_settled_ts`), a scare (a movement look after 10+ min
+  with no one seen), someone in view. Label: neutral / flat / serene /
+  frustrated / keen / on_edge. Ticked from `machine.py`'s mood thread; logs
+  action `mood_situation` on a label change and every 5 min; state in
+  `event_log/mood_situation.json`. Nothing reads it yet. Test:
+  `python debug/test_situation_mood.py`.
+
 ## CHANGED Dec 30 2026 — counted seconds leave the stored lines
 
 "37 seconds since i last moved" appeared at 16:04 (run 1e982c9b) with no

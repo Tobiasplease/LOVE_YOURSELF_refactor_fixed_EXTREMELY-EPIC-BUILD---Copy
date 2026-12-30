@@ -36,7 +36,9 @@ STOP_FILE="$REPO/STOP"
 #   GAZE_SETTLED_CLIPS=true        the head stops before a look and holds until the words are back
 #   GAZE_MODE=fixation             one owner for the head: face/body/movement reflexes, the model's choice (vision/fixation.py)
 #   GAZE_FOLLOWUP=act              after each caption, a private question: where do the eyes go now
-VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING_BUDGET=200 VIDEO_CLIP_CRF=16 VIDEO_CLIP_PRESET=veryfast QUIET_SUBTRACTION=true DECIDE_EVERY_N=8 STREAM_WINDOW=8 PHANTOM_PRESENCE_GATE=false CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory CAPTION_FELT_WORDS=false CAPTION_IDENTITY_LINES=false CAPTION_VIEW_TIME=true GAZE_SETTLED_CLIPS=true GAZE_MODE=fixation GAZE_FOLLOWUP=act"
+# Dec 30 emotion test:
+#   AROUSAL_TEMP_SPAN=0            the (mostly "settled"/"drained") mood read stops cooling the caption temperature
+VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING_BUDGET=200 VIDEO_CLIP_CRF=16 VIDEO_CLIP_PRESET=veryfast QUIET_SUBTRACTION=true DECIDE_EVERY_N=8 STREAM_WINDOW=8 PHANTOM_PRESENCE_GATE=false CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory CAPTION_FELT_WORDS=false CAPTION_IDENTITY_LINES=false CAPTION_VIEW_TIME=true GAZE_SETTLED_CLIPS=true GAZE_MODE=fixation GAZE_FOLLOWUP=act AROUSAL_TEMP_SPAN=0"
 
 rm -f "$STOP_FILE"
 tmux kill-session -t "$SESSION_NAME" 2>/dev/null
