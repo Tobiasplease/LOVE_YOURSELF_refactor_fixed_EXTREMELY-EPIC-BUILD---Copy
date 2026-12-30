@@ -961,6 +961,8 @@ def _head_line_from(agent, pan: float, tilt: float, direction: str, verdict, now
 
 
 def get_head_line(agent) -> str:
+    if getattr(config, "GAZE_MODE", "legacy") == "fixation":
+        return ""  # the fixation line in build_situational_line says it once, measured
     try:
         from vision.gaze import get_gaze_description, physics_state
 
@@ -1735,7 +1737,7 @@ def build_decision_ask(agent, live: bool, is_awakening: bool) -> str:
     except Exception:
         return ""
     agent._decision_asked = False
-    if not DECIDE_ENABLED or live or is_awakening:
+    if not DECIDE_ENABLED or live or is_awakening or getattr(config, "GAZE_MODE", "legacy") == "fixation":
         return ""
     try:
         from utils import chosen_glance
@@ -2160,6 +2162,20 @@ def build_situational_line(agent, gaze_direction: str = "ahead", gaze_state: str
     _edge = getattr(agent, "_presence_edge", None)
     if _edge and not _edge.get("sent") and _time.time() - float(_edge.get("ts", 0)) < float(getattr(config, "PRESENCE_EDGE_STICKY_S", 120)):
         parts.append(_edge["text"])
+
+    # Dec 30: with GAZE_MODE=fixation the gaze line comes from
+    # vision/fixation.py — what took the head and why, or how long it has
+    # stayed — and the glance lines below never fire.
+    if getattr(config, "GAZE_MODE", "legacy") == "fixation":
+        try:
+            from vision import fixation
+
+            item = fixation.take_line()
+            agent._gaze_line_item = item
+            if item:
+                parts.append(item["text"])
+        except Exception:
+            pass
 
     # The gaze's own deliberate acts are events too: when it turned to a
     # remembered object, the mind should know the view change was its own

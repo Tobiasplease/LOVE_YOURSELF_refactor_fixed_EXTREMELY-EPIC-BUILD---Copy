@@ -717,6 +717,22 @@ class Captioner(MemoryMixin):
             print(f"[👁️] settle before the look failed: {e}")
         return None
 
+    def _arm_gaze_followup(self) -> None:
+        """Gaze rework stage 3 (Dec 30): with GAZE_MODE=fixation and
+        GAZE_FOLLOWUP on, the caption call asks one private question after
+        its reply — where the eyes go next — and vision/fixation.py gets the
+        answer. Not during drawing."""
+        try:
+            from utils.llama_server import arm_followup
+            from utils.state_manager import state_manager
+            from vision import fixation
+
+            if getattr(state_manager, "is_executing_cnc", False) or getattr(state_manager, "is_generating_drawing", False):
+                return
+            arm_followup(fixation.followup_spec(), fixation.on_followup)
+        except Exception as e:
+            print(f"[👁️] follow-up not armed: {e}")
+
     def _eye_after_cycle(self) -> None:
         """Release the head and log how far it travelled while the look and
         its words were in flight (stage 0: the number the rework is judged by)."""
@@ -3090,11 +3106,22 @@ class Captioner(MemoryMixin):
                                     react=_fresh_start,
                                 )
 
-                        caption = self._trim_to_boundary(self._strip_list_shape(_generate(gen_options)))
+                        self._arm_gaze_followup()
+                        try:
+                            caption = self._trim_to_boundary(self._strip_list_shape(_generate(gen_options)))
+                        finally:
+                            from utils.llama_server import disarm_followup
+
+                            disarm_followup()
                         if caption and not str(caption).startswith(("[WARNING]", "[ERROR]")):
                             _edge = getattr(self, "_presence_edge", None)
                             if _edge and not _edge.get("sent"):
                                 _edge["sent"] = True  # Sep 11: the edge line stays until a prompt carrying it was actually sent
+                            _gl, self._gaze_line_item = getattr(self, "_gaze_line_item", None), None
+                            if _gl:
+                                from vision import fixation as _fixation
+
+                                _fixation.mark_said(_gl)
 
                         # THE SILENCE BEAT (Sep 2): the genre menu now ends
                         # "or nothing at all — staying quiet is yours to

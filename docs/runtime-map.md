@@ -19,6 +19,59 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## BUILT Dec 30 2026 — one owner for the head (gaze rework stages 2-4)
+
+Switches: `GAZE_MODE=fixation` and `GAZE_FOLLOWUP=act` (both on in
+`start_impostor.sh`; config defaults are `legacy` and `off`). Code:
+`vision/fixation.py`, driven from `vision/gaze.py:_fixation_update`, which
+`_update_gaze` calls after the drawing lock and instead of the hold branch and
+the whole state machine. Test: `python debug/test_fixation.py` (simulated room,
+closed loop, no servos).
+
+- **One fixation** (kind `place` / `face` / `body` / `motion`, who chose it,
+  since when). Drift, the glance lottery, the aware cap and look-away, the
+  search sweep, stillness pauses and the concept nudge do not run in this mode.
+- **Face reflex:** a face takes the head at once, during a caption too, and is
+  followed by error from the picture's centre (the pose the frame was taken
+  from, lag-corrected, plus its offset), dead zone `GAZE_FACE_DEAD_ZONE` + 0.4
+  x face width, on the tracking spring. Lost: keeps looking there for
+  `GAZE_FACE_GRACE_S`, falls back to a body if one is seen, else lingers
+  `GAZE_FACE_LINGER_S` and rests.
+- **Body:** captured after `GAZE_BODY_CAPTURE_S` of continuous sight, aimed at
+  the top quarter, wider dead zone, softer spring (`BODY_PHYSICS`), let go after
+  `GAZE_BODY_LINGER_S`. No fresh-arrival edge is used anywhere: the artist
+  reports it retriggers all day with one person in the room.
+- **Sudden movement:** with the head quiet for 1.2 s, a change confined to
+  0.4-20% of a 96x54 picture against the view 0.3 s earlier, twice running,
+  takes the head for `GAZE_MOTION_LOOK_S`; refractory `GAZE_MOTION_REFRACTORY_S`.
+- **The model's choice:** after each caption, under the same inference slot
+  (`utils/llama_server.arm_followup`, run inside `_query_native_video`), a
+  private question with a grammar: `stay`, `them` (when someone is in view and
+  not already followed), eight parts of the picture, `further left/right/up/down`.
+  Applied when the hold is released. A part of the picture while following
+  someone means leaving them be: faces not recaptured for `GAZE_IGNORE_FACE_S`,
+  bodies for `GAZE_IGNORE_BODY_S`. Every answer is logged (action `fixation`,
+  `followup`, with ms and cached tokens). Video captions only; never during a
+  drawing.
+- **Fallback wander** only when the follow-up is not acting (`GAZE_WANDER_*`).
+- **What the caption is told** (registry `gaze.*`, one line, said once, cleared
+  when a caption carrying it comes back): what took the head ("A face came into
+  view, and your eyes went to it."), what it lost, its own turn ("You turned
+  your eyes to the upper left of what you were seeing."), and duration edges
+  while nothing changes ("You have been following them for two minutes." /
+  "You have been looking here for ..."). `get_head_line` and the LOOK/EXPECT
+  ask are off in this mode.
+- **Picture directions are measured, not assumed:** the Dec 18 probe gives
+  +4.0 px per +1 deg pan and +2.3 px per +1 deg tilt at 320x240, so what is on
+  the picture's left is at higher pan and what is above is at higher tilt; one
+  frame is `GAZE_DEG_PER_FRAME_W` 80 x `GAZE_DEG_PER_FRAME_H` 104 commanded
+  degrees. **The spatial registry and `machine.py:1577` use the opposite pan
+  sign with a 60 deg field**, so registry angles (and legacy "revisit" glances)
+  are mirrored; `get_gaze_description` likewise calls higher pan "right".
+  Untouched in this change.
+- Grammar checked against the live server Dec 30 (text-only): answer
+  constrained to the options.
+
 ## LIVE CHANGE Dec 21 2026 — the look while drawing sees the sheet
 
 Run d6b7d6fb drew for twelve minutes and talked about the curtain and the

@@ -150,6 +150,10 @@ def settled_for() -> float:
     and the rest point stopped moving (the sway does not count as motion).
     Otherwise: since the commanded pose last moved."""
     now = time.time()
+    if _fixation_mode():
+        if _fx_sway["rest_since"]:
+            return now - _fx_sway["rest_since"]
+        return now - _last_motion_ts if _fx_sway["kind"] in ("face", "body") else 0.0
     if _hold_until > now:
         return max(0.0, now - max(_hold_base_motion_ts, _hold_t0 + _hold_ease_s))
     return now - _last_motion_ts
@@ -190,6 +194,97 @@ def _held_pose(now: float, dt: float, emotion_state: str) -> tuple:
     pan = base[0] + _sway_dir[0] * grown * math.sin(_sway_phase)
     tilt = base[1] + _sway_dir[1] * grown * HOLD_SWAY_TILT_SHARE * math.sin(_sway_phase / HOLD_SWAY_TILT_PERIOD_MULT + math.pi / 2)
     return clamp(pan, PAN_MIN, PAN_MAX), clamp(tilt, TILT_MIN, TILT_MAX)
+
+
+# === ONE OWNER FOR THE HEAD (Dec 30, gaze rework stage 2) ===
+# With GAZE_MODE=fixation, _update_gaze steers toward vision/fixation.py's one
+# fixation and nothing else. A face is followed on the tracking spring, a body
+# on a softer one; a resting place gets the hold's sway once the head is there.
+BODY_PHYSICS = {"mass": 0.3, "spring_constant": 12.0, "damping": 3.8, "tremor_amplitude": 0.0, "orbital_strength": 0.0}
+_fx_sway = {"t": 0.0, "phase": 0.0, "amp": 0.0, "dir": (1.0, 1.0), "rest_since": 0.0, "kind": "place"}
+
+
+def _fixation_mode() -> bool:
+    from config import config as _cfg
+
+    return _cfg.GAZE_MODE == "fixation"
+
+
+def _path_since(t: float) -> float:
+    """Degrees the commanded pose travelled since t."""
+    total, prev = 0.0, None
+    for ts, pan, tilt in reversed(_pose_history):
+        if prev is not None:
+            total += abs(prev[0] - pan) + abs(prev[1] - tilt)
+        if ts < t:
+            break
+        prev = (pan, tilt)
+    return total
+
+
+def _fixation_sway(now: float, dt: float, base: tuple, resting: bool, emotion_state: str) -> tuple:
+    from config.config import GAZE_HOLD_SWAY_DEG
+
+    s = _fx_sway
+    if not resting:
+        s["t"], s["rest_since"] = 0.0, 0.0
+        return base
+    if s["t"] <= 0:
+        s["rest_since"] = now
+        s["phase"] = 0.0
+        s["dir"] = (random.choice((-1.0, 1.0)), random.choice((-1.0, 1.0)))
+    if GAZE_HOLD_SWAY_DEG <= 0:
+        s["t"] = max(s["t"], 1e-6)
+        return base
+    step = max(0.0, min(dt, 0.1))
+    share, period = HOLD_SWAY.get(emotion_state, HOLD_SWAY["calm_observant"])
+    if s["t"] <= 0:
+        s["amp"] = GAZE_HOLD_SWAY_DEG * share
+    s["amp"] += (GAZE_HOLD_SWAY_DEG * share - s["amp"]) * min(1.0, step / 2.0)
+    s["t"] = max(s["t"] + step, 1e-6)
+    s["phase"] += 2 * math.pi * step / period
+    ramp = min(1.0, s["t"] / HOLD_SWAY_RAMP_S)
+    grown = s["amp"] * ramp * ramp * (3.0 - 2.0 * ramp)
+    pan = base[0] + s["dir"][0] * grown * math.sin(s["phase"])
+    tilt = base[1] + s["dir"][1] * grown * HOLD_SWAY_TILT_SHARE * math.sin(s["phase"] / HOLD_SWAY_TILT_PERIOD_MULT + math.pi / 2)
+    return clamp(pan, PAN_MIN, PAN_MAX), clamp(tilt, TILT_MIN, TILT_MAX)
+
+
+def _fixation_update(frame, face_box, person_bbox, emotion_state: str, now: float, dt: float) -> tuple:
+    global servo_x, servo_y, state, last_seen_time
+    from config.config import GAZE_POSE_LAG_S
+    from vision import fixation
+
+    pose_then = pose_at(now - GAZE_POSE_LAG_S)
+    quiet = _path_since(now - 1.2) < 1.5
+    fx = fixation.step(now, frame, face_box, person_bbox, _hold_until > now, pose_then, quiet)
+    kind = fx["kind"]
+    _fx_sway["kind"] = kind
+    ps = physics_state
+    ps.pan_target, ps.tilt_target = fx["pan"], fx["tilt"]
+    if kind == "face":
+        ps.blend_params(TRACKING_PHYSICS, 0.3)
+        base = update_physics_step(dt, is_tracking=True)
+        state = "tracking"
+        if face_box is not None:
+            last_seen_time = now
+            update_tracking_awareness(face_box, frame.shape[1] if frame is not None else 1280)
+    elif kind == "body":
+        ps.blend_params(BODY_PHYSICS, 0.2)
+        base = update_physics_step(dt, is_tracking=True)
+        state = "aware"
+    else:
+        ps.blend_params(PHYSICS_PATTERNS.get(emotion_state, PHYSICS_PATTERNS["calm_observant"]), 0.05)
+        base = update_physics_step(dt, is_still=True)
+        state = "idle"
+    ps.last_update_time = now
+    resting = (
+        kind in ("place", "motion")
+        and abs(ps.pan_velocity) + abs(ps.tilt_velocity) < 0.3
+        and abs(base[0] - ps.pan_target) + abs(base[1] - ps.tilt_target) < 0.5
+    )
+    servo_x, servo_y = _fixation_sway(now, dt, base, resting, emotion_state)
+    return face_box is not None, int(servo_x + 0.5), int(servo_y + 0.5)
 
 
 def pose_at(t: float) -> tuple:
@@ -1161,6 +1256,9 @@ def _update_gaze(frame, face_box, current_emotion_state="calm_observant", yolo_p
         physics_state.pan_velocity = 0.0
         physics_state.tilt_velocity = 0.0
         print("[👁️] Drawing transition complete - resuming normal gaze")
+
+    if _fixation_mode():
+        return _fixation_update(frame, face_box, person_bbox, current_emotion_state, now, dt)
 
     if _hold_until > now:
         pan, tilt = _held_pose(now, dt, current_emotion_state)

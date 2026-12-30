@@ -104,6 +104,37 @@ GAZE_FREE_MIN_S = float(os.getenv("GAZE_FREE_MIN_S", 3.0))
 # state (0 = off); vision/gaze.py HOLD_SWAY scales it per emotion state.
 GAZE_HOLD_EASE_S = float(os.getenv("GAZE_HOLD_EASE_S", 0.5))
 GAZE_HOLD_SWAY_DEG = float(os.getenv("GAZE_HOLD_SWAY_DEG", 1.0))
+# Dec 30: gaze rework stage 2 (vision/fixation.py). "fixation" = one owner for
+# the head: a face takes it at once, a body after GAZE_BODY_CAPTURE_S, sudden
+# movement in a still view briefly, the model after each caption, a fallback
+# wander otherwise. "legacy" = the Dec 21 state machine.
+GAZE_MODE = os.getenv("GAZE_MODE", "legacy")
+# Commanded degrees per frame width / height, from the Dec 18 eye probe (4.0
+# px/deg pan and 2.3 px/deg tilt at 320x240). Not the lens's FOV: what one
+# commanded degree does to the picture.
+GAZE_DEG_PER_FRAME_W = float(os.getenv("GAZE_DEG_PER_FRAME_W", 80.0))
+GAZE_DEG_PER_FRAME_H = float(os.getenv("GAZE_DEG_PER_FRAME_H", 104.0))
+GAZE_FACE_DEAD_ZONE = float(os.getenv("GAZE_FACE_DEAD_ZONE", 0.05))  # plus 0.4 x face width, in frame fractions
+GAZE_FACE_GRACE_S = float(os.getenv("GAZE_FACE_GRACE_S", 3.0))  # a lost face: keep looking where it was
+GAZE_FACE_LINGER_S = float(os.getenv("GAZE_FACE_LINGER_S", 8.0))  # then, with no body either, this long before letting go
+GAZE_BODY_CAPTURE_S = float(os.getenv("GAZE_BODY_CAPTURE_S", 1.5))
+GAZE_BODY_DEAD_ZONE = float(os.getenv("GAZE_BODY_DEAD_ZONE", 0.12))
+GAZE_BODY_LINGER_S = float(os.getenv("GAZE_BODY_LINGER_S", 3.0))
+GAZE_IGNORE_FACE_S = float(os.getenv("GAZE_IGNORE_FACE_S", 45.0))  # after the model looks away from someone
+GAZE_IGNORE_BODY_S = float(os.getenv("GAZE_IGNORE_BODY_S", 120.0))
+GAZE_MOTION_REFLEX = os.getenv("GAZE_MOTION_REFLEX", "true").lower() == "true"
+GAZE_MOTION_DIFF = int(os.getenv("GAZE_MOTION_DIFF", 30))  # grey levels, on a 96x54 blurred frame
+GAZE_MOTION_MIN_SHARE = float(os.getenv("GAZE_MOTION_MIN_SHARE", 0.004))
+GAZE_MOTION_MAX_SHARE = float(os.getenv("GAZE_MOTION_MAX_SHARE", 0.2))  # more than this is light or exposure, not a thing moving
+GAZE_MOTION_REFRACTORY_S = float(os.getenv("GAZE_MOTION_REFRACTORY_S", 10.0))
+GAZE_MOTION_LOOK_S = float(os.getenv("GAZE_MOTION_LOOK_S", 4.0))
+GAZE_WANDER_MIN_S = float(os.getenv("GAZE_WANDER_MIN_S", 30.0))
+GAZE_WANDER_MAX_S = float(os.getenv("GAZE_WANDER_MAX_S", 75.0))
+# The private question after each caption: "off", "shadow" (asked and logged,
+# not acted on) or "act". Asked under the caption's own inference slot so it
+# reuses the cached clip; GAZE_FOLLOWUP_TIMEOUT_S bounds a cache miss.
+GAZE_FOLLOWUP = os.getenv("GAZE_FOLLOWUP", "off")
+GAZE_FOLLOWUP_TIMEOUT_S = float(os.getenv("GAZE_FOLLOWUP_TIMEOUT_S", 3.0))
 # Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
 # the frames before the server pairs them into super-frames; CRF 16 at
 # "veryfast" keeps the detail for a few ms more. Defaults are the old encode.

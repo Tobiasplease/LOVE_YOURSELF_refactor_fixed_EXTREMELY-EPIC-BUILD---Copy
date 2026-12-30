@@ -1170,6 +1170,63 @@ def _dump_last_caption(payload: dict, reply: str) -> None:
         pass
 
 
+# === THE PRIVATE FOLLOW-UP (Dec 30, gaze rework stage 3) ===
+# The captioner arms one question before a caption call; the native video path
+# asks it straight after the reply, still holding the inference slot, so the
+# cached clip and caption are reused (about half a second, measured Dec 21).
+# The answer goes to the sink and never into the stream.
+_followup_armed = None
+
+
+def arm_followup(spec: dict, sink) -> None:
+    global _followup_armed
+    _followup_armed = (spec, sink) if spec else None
+
+
+def disarm_followup() -> None:
+    global _followup_armed
+    _followup_armed = None
+
+
+def _run_followup(messages: list, raw_reply: str) -> None:
+    global _followup_armed
+    armed, _followup_armed = _followup_armed, None
+    if not armed:
+        return
+    spec, sink = armed
+    from config.config import GAZE_FOLLOWUP_TIMEOUT_S
+
+    msgs = list(messages)
+    if msgs and msgs[-1].get("role") == "assistant":
+        msgs[-1] = {"role": "assistant", "content": (msgs[-1].get("content") or "") + raw_reply}
+    else:
+        msgs.append({"role": "assistant", "content": raw_reply})
+    msgs.append({"role": "user", "content": spec["question"]})
+    payload = {
+        "messages": msgs,
+        "stream": False,
+        "cache_prompt": True,
+        "chat_template_kwargs": {"enable_thinking": False},
+        "grammar": spec["grammar"],
+        "max_tokens": 8,
+        "temperature": 0.7,
+    }
+    t0 = time.time()
+    try:
+        r = requests.post(f"{LLAMA_SERVER_URL}/v1/chat/completions", json=payload, timeout=GAZE_FOLLOWUP_TIMEOUT_S)
+        r.raise_for_status()
+        data = r.json()
+        answer = data.get("choices", [{}])[0].get("message", {}).get("content", "") or ""
+        pt, ct = _usage_tokens(data)
+        meta = {"ms": int((time.time() - t0) * 1000), "prompt": pt, "cached": ct}
+    except Exception as e:
+        answer, meta = "", {"ms": int((time.time() - t0) * 1000), "error": str(e)[:120]}
+    try:
+        sink(answer, meta)
+    except Exception as e:
+        print(f"[👁️] follow-up sink failed: {e}")
+
+
 def _query_native_video(
     prompt: str,
     frames: List[bytes],
@@ -1260,6 +1317,8 @@ def _query_native_video(
     reasoning_text = data.get("choices", [{}])[0].get("message", {}).get("reasoning_content", "") or ""
     response_text = _settle_thinking_reply(payload, response_text)
     _dump_last_caption(payload, response_text)
+    if _followup_armed:
+        _run_followup(messages, data.get("choices", [{}])[0].get("message", {}).get("content", "") or "")
     _log_thinking(payload, reasoning_text, response_text, data)
     _usage = data.get("usage", {}) or {}
     print(
