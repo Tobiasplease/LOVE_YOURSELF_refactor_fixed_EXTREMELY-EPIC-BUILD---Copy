@@ -136,6 +136,13 @@ GAZE_WANDER_MAX_S = float(os.getenv("GAZE_WANDER_MAX_S", 75.0))
 # reuses the cached clip; GAZE_FOLLOWUP_TIMEOUT_S bounds a cache miss.
 GAZE_FOLLOWUP = os.getenv("GAZE_FOLLOWUP", "off")
 GAZE_FOLLOWUP_TIMEOUT_S = float(os.getenv("GAZE_FOLLOWUP_TIMEOUT_S", 3.0))
+# Dec 30: the private question also carries how long the eyes have been where
+# they are, its own last few turns and how often it chose to stay, so it can
+# plan; none of it reaches the stream.
+GAZE_FOLLOWUP_MEMORY = os.getenv("GAZE_FOLLOWUP_MEMORY", "true").lower() == "true"
+# Dec 30: after this many captions with no gaze line, one carries a plain line
+# about where the eyes are (no duration). 0 = only changes and duration edges.
+GAZE_STANDING_EVERY_N = int(os.getenv("GAZE_STANDING_EVERY_N", 5))
 # Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
 # the frames before the server pairs them into super-frames; CRF 16 at
 # "veryfast" keeps the detail for a few ms more. Defaults are the old encode.

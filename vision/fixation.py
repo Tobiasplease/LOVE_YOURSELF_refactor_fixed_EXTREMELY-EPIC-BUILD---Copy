@@ -57,6 +57,9 @@ _motion_hits = 0
 _motion_last = 0.0
 _wander_after = 45.0
 _announced = False  # a capture line was said and its loss line has not been
+_history = deque(maxlen=6)  # (ts, kind, by, label) of past fixations, for the private question
+_stays = 0  # "stay" answers since the last change
+_quiet_calls = 0  # captions since one carried a gaze line
 
 _EDGES_MIN = (1, 2, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240)
 
@@ -117,7 +120,10 @@ def _say(line_id: str, **fmt) -> None:
 
 def _set(kind: str, pan: float, tilt: float, by: str, now: float, label: str = "") -> None:
     global _fix, _edges_said, _aim_pan, _aim_tilt
+    global _stays
     old = _fix
+    _history.append((old["since"], old["kind"], old["by"], old["label"]))
+    _stays = 0
     _fix = {"kind": kind, "pan": float(pan), "tilt": float(tilt), "since": now, "by": by, "label": label}
     _edges_said = set()
     if kind not in ("face", "body"):
@@ -305,15 +311,66 @@ def followup_spec() -> dict:
         kind = _fix["kind"]
         opts = _options(now)
     where = P({"face": "gaze.q-face", "body": "gaze.q-body"}.get(kind, "gaze.q-place"))
+    if cfg.GAZE_FOLLOWUP_MEMORY:
+        where = " ".join(x for x in (where, _awareness(now)) if x)
     question = P("gaze.followup-question").format(where=where, options=", ".join(opts))
     grammar = "root ::= " + " | ".join(f'"{o}"' for o in opts)
     return {"question": question, "grammar": grammar, "options": opts, "kind": kind}
 
 
+def _event_words(kind: str, by: str, label: str) -> str:
+    if by == "model" and label:
+        if label.startswith("further "):
+            return f"you turned {label}, past what you were seeing"
+        return f"you turned toward the {dict(up='top', down='bottom').get(label, label)}"
+    if kind == "face":
+        return "your eyes went to someone's face"
+    if kind == "body":
+        return "your eyes went to someone"
+    if kind == "motion":
+        return "something moved and your eyes went to it"
+    if by == "lost":
+        return "you lost sight of them"
+    if by == "wander":
+        return "your eyes drifted"
+    return ""
+
+
+def _awareness(now: float) -> str:
+    """Dec 30: what the private question knows beyond the current state, so
+    the choice can be a plan rather than a reflex — how long the eyes have been
+    where they are, its own recent turns, how often it has chosen to stay.
+    Literal, never in the stream."""
+    try:
+        from captioner.prompts import casual_time_string
+    except Exception:
+        return ""
+    with _lock:
+        held_s = now - _fix["since"]
+        kind, by, label = _fix["kind"], _fix["by"], _fix["label"]
+        past = [h for h in list(_history)[-3:] if h[0] > 0]
+        stays = _stays
+    parts = []
+    how = casual_time_string(held_s / 60.0) if held_s >= 60 else "less than a minute"
+    if kind in ("face", "body"):
+        parts.append(f"You have been following them for {how}.")
+    else:
+        parts.append(f"Your eyes have been here for {how}.")
+    recent = [w for w in (_event_words(*h[1:]) for h in past) if w]
+    now_words = _event_words(kind, by, label)
+    if now_words:
+        recent.append(now_words)
+    if len(recent) >= 2:
+        parts.append("Lately: " + "; then ".join(recent[-4:]) + ".")
+    if stays >= 2:
+        parts.append(f"You have chosen to stay {stays} times in a row.")
+    return " ".join(parts)
+
+
 def on_followup(answer: str, meta: dict) -> None:
     """Called with the follow-up's answer. Logged always; acted on with
     GAZE_FOLLOWUP=act once the head is released."""
-    global _pending
+    global _pending, _stays
     answer = (answer or "").strip().lower()
     with _lock:
         kind = _fix["kind"]
@@ -321,6 +378,8 @@ def on_followup(answer: str, meta: dict) -> None:
     if cfg.GAZE_FOLLOWUP != "act" or not answer:
         return
     with _lock:
+        if answer == "stay":
+            _stays += 1
         _pending = answer
 
 
@@ -356,6 +415,7 @@ def take_line() -> dict:
     """The gaze line for the next caption: the latest change, or a duration
     edge while nothing changes. Returned without clearing; mark_said() clears
     it once a caption carrying it was kept."""
+    global _quiet_calls
     now = time.time()
     with _lock:
         if _line is not None and now - _line["ts"] < 120:
@@ -363,7 +423,21 @@ def take_line() -> dict:
         held_min = (now - _fix["since"]) / 60.0
         edge = max((m for m in _EDGES_MIN if m <= held_min), default=None)
         if edge is None or edge in _edges_said:
-            return None
+            # Dec 30: now and then, a plain line about where the eyes are, so
+            # the voice is never blind about its own eyes (left untold, it
+            # invents: angles on Oct 18, seconds on Dec 30) but is not handed
+            # its gaze on every call to narrate. No duration in it.
+            _quiet_calls += 1
+            n = cfg.GAZE_STANDING_EVERY_N
+            if n <= 0 or _quiet_calls < n:
+                return None
+            try:
+                from captioner.prompt_registry import P
+
+                line_id = {"face": "gaze.q-face", "body": "gaze.q-body"}.get(_fix["kind"], "gaze.q-place")
+                return {"id": line_id, "text": P(line_id), "ts": now, "standing": True}
+            except Exception:
+                return None
         try:
             from captioner.prompt_registry import P
             from captioner.prompts import casual_time_string
@@ -375,10 +449,11 @@ def take_line() -> dict:
 
 
 def mark_said(item: dict) -> None:
-    global _line
+    global _line, _quiet_calls
     if not item:
         return
     with _lock:
+        _quiet_calls = 0
         if "edge" in item:
             _edges_said.update(m for m in _EDGES_MIN if m <= item["edge"])
         elif _line is not None and _line["ts"] == item["ts"]:

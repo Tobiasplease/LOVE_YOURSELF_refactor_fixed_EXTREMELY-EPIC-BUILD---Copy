@@ -20,6 +20,8 @@ from config import config as cfg
 
 cfg.GAZE_MODE = "fixation"
 cfg.GAZE_FOLLOWUP = "act"
+STANDING_N = cfg.GAZE_STANDING_EVERY_N
+cfg.GAZE_STANDING_EVERY_N = 0  # run() asks for a line every frame; the real loop asks once per caption
 
 _clock = [time.time()]
 time.time = lambda: _clock[0]
@@ -150,6 +152,21 @@ item = fixation.take_line()
 check("duration edge while resting", item and "looking here for" in item["text"], item)
 fixation.mark_said(item)
 check("an edge is said once", fixation.take_line() is None)
+
+fixation.on_followup("stay", {"ms": 1})
+fixation.on_followup("stay", {"ms": 1})
+spec = fixation.followup_spec()
+check("the question knows how long and what came before", "for " in spec["question"] and "Lately:" in spec["question"], spec["question"])
+check("the question counts its own stays", "stay 2 times in a row" in spec["question"], spec["question"])
+fixation._line = None
+fixation._quiet_calls = 0
+cfg.GAZE_STANDING_EVERY_N = STANDING_N or 5
+quiet = [fixation.take_line() for _ in range(cfg.GAZE_STANDING_EVERY_N)]
+check(
+    "a standing line comes only after several quiet captions", all(q is None for q in quiet[:-1]) and quiet[-1] and quiet[-1].get("standing"), quiet
+)
+fixation.mark_said(quiet[-1])
+check("and then waits again", fixation.take_line() is None)
 
 spec = fixation.followup_spec()
 print("\nquestion:", spec["question"])

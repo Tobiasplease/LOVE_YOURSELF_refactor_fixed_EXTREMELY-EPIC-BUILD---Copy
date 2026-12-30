@@ -72,6 +72,16 @@ closed loop, no servos).
   `followup`, with ms and cached tokens). Video captions only; never during a
   drawing.
 - **Fallback wander** only when the follow-up is not acting (`GAZE_WANDER_*`).
+- **Aware in private, sparing in the voice (Dec 30 late):** the private
+  question now also says how long the eyes have been where they are, its own
+  last few turns ("Lately: you turned toward the bottom; then your eyes went
+  to someone") and how often it chose to stay (`GAZE_FOLLOWUP_MEMORY`). The
+  caption gets, besides changes and duration edges, one plain standing line
+  ("Your eyes are following someone.") only after `GAZE_STANDING_EVERY_N` (5)
+  captions with no gaze line. Reason: with no standing gaze line at all the
+  voice began inventing seconds ("37 seconds since i last moved", from 16:04,
+  0 of 321 in the morning run), the same vacuum that produced invented angles
+  on Oct 18; a line on every call is narrated back (Dec 8).
 - **Quieter people (Dec 30 evening, after run 1e982c9b):** the face/body
   handover was already silent, but "Someone is in view…" came 9 times in 36
   minutes (each time the 2-minute ignore ran out after the model looked away)
