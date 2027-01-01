@@ -94,7 +94,7 @@ def _snapshot(refs: dict) -> dict:
         "caption_ts": g(lambda: captioner.last_caption_time),
         "mood": g(lambda: mood_engine.get_current_mood()),
         "mood_vector": g(lambda: list(mood_engine.mood_vector)),
-        "emotion": g(lambda: mood_engine.get_emotion_for_hand_controller()),
+        "emotion": g(lambda: (getattr(__import__("__main__"), "body_emotion", None) or mood_engine.get_emotion_for_hand_controller)()),  # what the body uses
         "boredom": g(lambda: captioner.boredom),
         "baseline": g(lambda: (context_compressor.get_baseline_context() or "")[:600]),
         "desire": g(lambda: context_compressor.get_current_desire()),

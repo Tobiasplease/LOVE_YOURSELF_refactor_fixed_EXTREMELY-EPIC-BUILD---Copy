@@ -713,7 +713,7 @@ def body_emotion() -> str:
             return _situation.body_emotion()
         except Exception:
             pass
-    return body_emotion()
+    return mood_engine.get_emotion_for_hand_controller()
 
 
 def body_arousal() -> float:
