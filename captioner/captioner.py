@@ -732,6 +732,7 @@ class Captioner(MemoryMixin):
 
             if getattr(state_manager, "is_executing_cnc", False) or getattr(state_manager, "is_generating_drawing", False):
                 return
+            fixation.set_presence(bool(getattr(self, "_presence_believed", False)))
             arm_followup(fixation.followup_spec(), fixation.on_followup)
         except Exception as e:
             print(f"[👁️] follow-up not armed: {e}")

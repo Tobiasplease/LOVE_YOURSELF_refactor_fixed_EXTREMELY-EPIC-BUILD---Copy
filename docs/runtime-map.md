@@ -19,6 +19,25 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## CHANGED Jan 1 2027 — person mode survives looking down; the gaze knows someone is out of view
+
+Run 4d383f04 (Jan 1): the presence belief held from 15:52, but the head was low
+on 42 of 78 looks (the private follow-up often chooses "down"), and
+`determine_prompt_mode` put looking down before the belief, so person mode
+(relational) ran on 4 of 63 captions, its dosed question 0 times, and the gaze
+never saw a face.
+
+- `determine_prompt_mode`: an adjudicated belief now returns "relational"
+  before the looking-down rule (reverses the Sep 4 ordering; raw detections
+  still cannot make relational mode; `debug/test_phantom_presence.py`).
+  Risk kept in view: the belief itself is the unreliable part (see
+  `docs/presence-redesign-dec30.md`).
+- `vision/fixation.py`: the captioner hands the belief in before each
+  follow-up (`set_presence`). With someone believed present but out of view,
+  the question adds "Someone is in the room, out of view." and offers `them`,
+  which turns the head back to where a person was last followed
+  (`gaze.chosen-them`: "You turned your eyes back to where they were.").
+
 ## SHADOW Dec 30 2026 — a mood caused by the situation; the read stops cooling the voice
 
 Audit (Dec 30): the only mood input is the LLM read inside the compression

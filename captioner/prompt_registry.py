@@ -779,6 +779,20 @@ FRAGMENTS = {
         "used_by": ["caption", "caption_blind"],
         "placeholders": ["held"],
     },
+    "gaze.q-someone-out-of-view": {
+        "title": "Follow-up — someone in the room, out of view",
+        "text": "Someone is in the room, out of view.",
+        "note": "Dec 30: the presence belief holds but no face or body is in the picture; 'them' turns the head back to where they were last followed.",
+        "used_by": ["gaze_followup"],
+        "placeholders": [],
+    },
+    "gaze.chosen-them": {
+        "title": "Fixation — turned back to someone",
+        "text": "You turned your eyes back to where they were.",
+        "note": "Dec 30: the follow-up answered 'them' while the person was out of view.",
+        "used_by": ["caption", "caption_blind"],
+        "placeholders": [],
+    },
     "gaze.followup-question": {
         "title": "Follow-up — where the eyes go next",
         "text": "{where} Where do your eyes go now? Answer with one of: {options}.",

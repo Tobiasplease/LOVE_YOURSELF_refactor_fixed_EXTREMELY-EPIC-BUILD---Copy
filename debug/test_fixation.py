@@ -168,6 +168,18 @@ check(
 fixation.mark_said(quiet[-1])
 check("and then waits again", fixation.take_line() is None)
 
+# someone in the room but out of view: 'them' is offered and turns the head back to them
+fixation.set_presence(True)
+fixation._person_pose = (80.0, 120.0, _clock[0] - 30)
+spec = fixation.followup_spec()
+check("out of view, 'them' is still offered", "them" in spec["options"] and "out of view" in spec["question"], spec["question"])
+fixation.on_followup("them", {"ms": 1})
+lines = run(6)
+check("'them' turns back to where they were", abs(pose()[0] - 80) < 3 and abs(pose()[1] - 120) < 3, pose())
+check("and says so once", any("back to where they were" in l for l in lines), lines)
+fixation.set_presence(False)
+check("no belief, no 'them' out of view", "them" not in fixation.followup_spec()["options"])
+
 spec = fixation.followup_spec()
 print("\nquestion:", spec["question"])
 print("grammar: ", spec["grammar"])

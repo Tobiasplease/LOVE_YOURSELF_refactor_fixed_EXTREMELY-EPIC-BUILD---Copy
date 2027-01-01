@@ -60,6 +60,8 @@ _announced = False  # a capture line was said and its loss line has not been
 _history = deque(maxlen=6)  # (ts, kind, by, label) of past fixations, for the private question
 _stays = 0  # "stay" answers since the last change
 _quiet_calls = 0  # captions since one carried a gaze line
+_believed = False  # the presence belief, handed in by the captioner before each follow-up
+_person_pose = None  # (pan, tilt, ts) where the head last followed someone
 
 _EDGES_MIN = (1, 2, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240)
 
@@ -204,7 +206,7 @@ def _sudden_motion(frame, now: float, head_quiet: bool):
 
 def step(now: float, frame, face_box, person_bbox, held: bool, pose_then: tuple, head_quiet: bool) -> dict:
     """One frame. Returns the fixation to steer toward."""
-    global _face_last_seen, _body_last_seen, _body_seen_since, _pending, _motion_last, _wander_after, _announced
+    global _face_last_seen, _body_last_seen, _body_seen_since, _pending, _motion_last, _wander_after, _announced, _person_pose
     with _lock:
         h, w = frame.shape[:2] if frame is not None else (720, 1280)
         kind = _fix["kind"]
@@ -230,6 +232,7 @@ def step(now: float, frame, face_box, person_bbox, held: bool, pose_then: tuple,
                     _say("gaze.face-found")
                     _announced = True
             _follow(dx, dy, cfg.GAZE_FACE_DEAD_ZONE + 0.4 * fw, 0.5, pose_then)
+            _person_pose = (_fix["pan"], _fix["tilt"], now)
         elif kind == "face":
             lost = now - _face_last_seen
             if body_ok and lost > cfg.GAZE_FACE_GRACE_S:
@@ -249,6 +252,7 @@ def step(now: float, frame, face_box, person_bbox, held: bool, pose_then: tuple,
             if body_ok:
                 dx, dy, _ = _bbox_offset(person_bbox, w, h, aim_y=0.25)
                 _follow(dx, dy, cfg.GAZE_BODY_DEAD_ZONE, 0.15, pose_then)
+                _person_pose = (_fix["pan"], _fix["tilt"], now)
             elif now - _body_last_seen > cfg.GAZE_BODY_LINGER_S:
                 _set("place", _fix["pan"], _fix["tilt"], "lost", now)
                 if _announced:
@@ -290,9 +294,21 @@ def step(now: float, frame, face_box, person_bbox, held: bool, pose_then: tuple,
 # ---- the model's choice ----------------------------------------------------
 
 
+def set_presence(believed: bool) -> None:
+    """Dec 30: the presence belief reaches the private question, so 'them'
+    stays a real option while the head looks elsewhere (it looked down on 54%
+    of looks on Jan 1 and never saw the artist's face)."""
+    global _believed
+    _believed = bool(believed)
+
+
+def _out_of_view(now: float) -> bool:
+    return _believed and not person_in_view(now) and _person_pose is not None
+
+
 def _options(now: float) -> list:
     opts = ["stay"]
-    if person_in_view(now) and _fix["kind"] not in ("face", "body"):
+    if (person_in_view(now) or _out_of_view(now)) and _fix["kind"] not in ("face", "body"):
         opts.append("them")
     return opts + list(REGIONS) + list(FURTHER)
 
@@ -313,6 +329,8 @@ def followup_spec() -> dict:
     where = P({"face": "gaze.q-face", "body": "gaze.q-body"}.get(kind, "gaze.q-place"))
     if cfg.GAZE_FOLLOWUP_MEMORY:
         where = " ".join(x for x in (where, _awareness(now)) if x)
+    if _out_of_view(now) and kind not in ("face", "body"):
+        where = " ".join((where, P("gaze.q-someone-out-of-view")))
     question = P("gaze.followup-question").format(where=where, options=", ".join(opts))
     grammar = "root ::= " + " | ".join(f'"{o}"' for o in opts)
     return {"question": question, "grammar": grammar, "options": opts, "kind": kind}
@@ -320,6 +338,8 @@ def followup_spec() -> dict:
 
 def _event_words(kind: str, by: str, label: str) -> str:
     if by == "model" and label:
+        if label == "them":
+            return "you turned back to where they were"
         if label.startswith("further "):
             return f"you turned {label}, past what you were seeing"
         return f"you turned toward the {dict(up='top', down='bottom').get(label, label)}"
@@ -391,6 +411,9 @@ def _apply(answer: str, now: float) -> None:
     if answer == "them":
         _ignore_face_until = _ignore_body_until = 0.0
         _body_seen_since = now - cfg.GAZE_BODY_CAPTURE_S  # the next frame with them in it takes the head
+        if not person_in_view(now) and _person_pose is not None:
+            _set("place", _person_pose[0], _person_pose[1], "model", now, label="them")
+            _say("gaze.chosen-them")
         return
     sx, sy = REGIONS.get(answer) or FURTHER[answer]
     reach = 1 / 3 if answer in REGIONS else 0.7

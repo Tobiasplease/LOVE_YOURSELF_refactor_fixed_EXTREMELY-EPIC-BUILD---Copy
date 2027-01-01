@@ -77,7 +77,11 @@ check("relational needs the belief (raw YOLO alone)", determine_prompt_mode("idl
 check("relational needs the belief (gaze tracking alone)", determine_prompt_mode("tracking", "ahead", False, believed=False) == "introspective")
 check("relational with the belief", determine_prompt_mode("idle", "ahead", False, believed=True) == "relational")
 check("legacy path without a belief system", determine_prompt_mode("aware", "ahead", False) == "relational")
-check("looking down stays workspace even with belief", determine_prompt_mode("tracking", "down", True, believed=True) == "workspace")
+check("the belief outranks looking down (Dec 30)", determine_prompt_mode("idle", "down", False, believed=True) == "relational")
+check("looking down with no belief is still the workspace", determine_prompt_mode("tracking", "down", True, believed=False) == "workspace")
+# Reversed Dec 30 (artist): the Sep 4 rule kept looking down as workspace even with the belief; with the head low on 54% of
+# looks it switched person mode off while the artist was in the room. The belief is adjudicated; raw hits still cannot.
+check("looking down with the belief is relational (Dec 30)", determine_prompt_mode("tracking", "down", True, believed=True) == "relational")
 
 check("registry: desire absent tail", (FRAGMENTS.get("caption.desire-absent-tail") or {}).get("text", "").strip() == "They've left since.")
 

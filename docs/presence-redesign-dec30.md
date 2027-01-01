@@ -121,6 +121,39 @@ The gaze module (`vision/fixation.py`) and presence read the same record. The
 gaze line "Someone is in view …" and a presence line saying the room is empty
 cannot both be built, because both come from `last_seen`.
 
+### 6. Company, not one bit (added Jan 1, artist)
+
+Today a person reaches the mood as a constant: the live mood adds +0.08
+pleasantness and +0.12 energy whenever a person is detected (`mood/mood.py:53`,
+also when the caption merely contains the word "person"); the shadow situation
+mood (`mood/situation.py`) adds +0.1 / +0.2, which with the usual flat read
+lands exactly on the edge of "keen" and flickers. The first minute of company
+weighs the same as the second hour; an evening after a night alone weighs the
+same as an afternoon of someone at the desk.
+
+From the sightings record the situation mood gets company as measured facts
+instead:
+
+| Input | From |
+|---|---|
+| How long company has lasted (current visit) | visits |
+| How long it was alone before this visit | visits |
+| Whether a face has been seen this visit, and how recently | face sightings (eye contact is the strongest kind) |
+| How close they have come (largest face or body size this visit) | sighting box sizes |
+| Whether the machine has looked at them or away (its own follow-up choices) | `vision/fixation.py` history |
+
+Proposed shape, to tune against a real day: arrival after a long absence is a
+strong, decaying lift (arousal and valence, scaled by how long it was alone);
+sustained company settles toward a mild warmth; a face after a long stretch of
+only a body is a small lift; long company with no face at all (someone busy,
+never looking) drifts toward neutral rather than warmth. The `presence` bit
+and the +0.08/+0.12 nudge are retired with the switch-over (stage 3).
+
+Related, done Jan 1 outside this plan: the adjudicated belief now outranks
+looking down in `determine_prompt_mode` (person mode had run on 4 of 63
+captions), and the private gaze question is told "Someone is in the room, out
+of view." with `them` turning the head back to where they were last followed.
+
 ## What is removed
 
 In the same commit that switches over (handoff directive: retire paths fully):
@@ -143,7 +176,7 @@ a confirmation source, passes (`_track_pass`) if they survive the review.
 | 0 | Telemetry: per-second face / YOLO / effigy-veto / tilt-guard counts into the log | none | Flicker rates are known instead of inferred |
 | 1 | `presence.py` records sightings and looked-for time, persisted; derives everything; logs what it would say. The old system stays live | `PRESENCE_V2=shadow` | Over a day with the artist at the desk: 0 false visit ends; across 3 restarts: 0 invented arrivals |
 | 2 | Parser fix, veto expiry, effigy exclusion | separate flags | Of the 47 Dec 30 verdicts, the 4 false "thing" become "person"; the 9 mannequin "person" are excluded at source |
-| 3 | The caption gets the new lines; old belief lines and edges off | `PRESENCE_V2=on` | No contradicting gaze/presence lines; voice does not narrate the duration lines more than it narrated the old edges |
+| 3 | The caption gets the new lines; old belief lines and edges off; company inputs (section 6) reach the situation mood | `PRESENCE_V2=on` | No contradicting gaze/presence lines; voice does not narrate the duration lines more than it narrated the old edges |
 | 4 | Old code removed, runtime map updated | - | - |
 
 ## Decisions that are the artist's

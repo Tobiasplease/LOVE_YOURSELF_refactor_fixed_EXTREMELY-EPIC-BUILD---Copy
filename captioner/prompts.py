@@ -2976,7 +2976,15 @@ def determine_prompt_mode(gaze_state: str, gaze_direction: str, person_present: 
     (The old claim here that boredom rides the identity line was stale — see
     docs/memory-effectiveness-audit-aug30.md.)
     """
-    # Priority 1: Looking down — workspace mode regardless of YOLO detections.
+    # Priority 1 (Dec 30): the adjudicated belief outranks where the head points.
+    # The looking-down rule below guards raw detections against the machine's own
+    # arm; the belief is already adjudicated. On Dec 30/Jan 1 the head was low on
+    # 54% of looks while the artist worked in the room, so person mode ran on 4
+    # of 63 captions.
+    if believed:
+        return "relational"
+
+    # Priority 2: Looking down — workspace mode regardless of YOLO detections.
     # When the camera is physically pointed down, any "person" detection is the
     # machine's own arms/body, not a visitor.
     if gaze_direction in ("down", "down-left", "down-right"):
