@@ -1,34 +1,19 @@
-"""Prompt registry — every hardcoded prompt fragment, named and editable.
+"""Prompt registry — every hardcoded prompt fragment, named, in one place.
 
 The single source of truth for the system's authored prompt text. Builders in
-prompts.py / context_compression.py / captioner.py fetch fragments via P(id)
-at call time, so an edit lands on the machine's next cycle without a restart.
+prompts.py / context_compression.py / captioner.py / vision/fixation.py fetch
+fragments via P(id) at call time. Each entry carries the "why" notes that used
+to live only as comments beside the string literals.
 
-Overrides: config/prompt_overrides.json ({fragment_id: text}) is checked on
-every P() call (mtime-cached). Git-tracked canonical text stays the baseline;
-the file holds live edits from the prompt panel until they are deliberately
-baked back into this module. A corrupt or missing overrides file is ignored.
+Jan 1 2027: the prompt panel (prompt_panel/, port 8770) and its override file
+(config/prompt_overrides.json) are retired, with the STORES/PASSES tables that
+existed only for it. Its one live edit (genre.hybrid) is baked in here. Edit
+the text below and restart.
 
-Three tables:
-  FRAGMENTS — the authored text itself, with the "why" notes that used to live
-              only as comments beside the string literals.
-  STORES    — the persistent stores the machine writes and reads back: the
-              feedback loops. written_by/read_by are pass keys.
-  PASSES    — per-pass assembly manifests: the ordered blocks (fragments and
-              slots) each call is built from, with their gates. Passes not yet
-              migrated to the registry carry migrated=False and a source
-              pointer instead of blocks.
-
-This module must stay dependency-free (stdlib only) — the prompt panel server
-imports it without dragging in the runtime.
+Stays dependency-free (stdlib only).
 """
 
-import json
-import os
 import string
-
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OVERRIDES_PATH = os.path.join(_ROOT, "config", "prompt_overrides.json")
 
 # ---------------------------------------------------------------------------
 # FRAGMENTS
@@ -91,14 +76,15 @@ FRAGMENTS = {
     "genre.hybrid": {
         "title": "Genre clause — hybrid",
         "text": (
-            "Ongoing, half-formed — you pick up wherever the last thought left off and carry it forward. "
-            "Everyday words, said to yourself — the first words that come, the way anyone talks to themselves when no one's listening. "
-            "One thread moving through time: each thought takes it somewhere it hasn't been yet, "
-            "pulled by what's changed, what you see now, where the thought itself leads. "
-            "A thought can be a couple of sentences, a question you ask yourself, a wish, a complaint, a single word — or nothing at all: staying quiet is yours to choose."
+            "Ongoing, half-formed — you pick up wherever the last thought left off and carry it forward. Everyday words, said to "
+            "yourself — the first words that come, the way anyone talks to themselves when no one's listening. One thread moving "
+            "through time, attentive to what you see now and where the thought itself leads. A thought can be a couple of "
+            "sentences, a question you ask yourself, a wish, a complaint, a single word — or nothing at all: staying quiet is "
+            "yours to choose."
         ),
-        "note": "SPOKENNESS RULING (Sep 4, artist's direction, wording still theirs to finalize in the panel): 'Said the way you'd say it to yourself, not written for anyone' — the stream is self-talk, not written notes; a written-prose prior never produces the Oh/Hmm register. Both 'plain's dropped the same day (artist: instructions should be plain, the voice should be free). Log genre WITHOUT 'add the next entry' (Aug 1): the prefill hands back the machine's own unfinished tail, so continuation is mechanical — asking for a NEW entry would fight the seam. PROGRESSION ADDED (Aug 22): the old one-liner framed the stream as a pile of similar entries, and the window's own tics became the pattern to continue (52/147 captions opening 'wait!'). Chain-of-thought doesn't loop because each step derives from the last toward something — this frame gives continuation that direction: forward through time, conditioned on the delta. Positive framing only, no 'don't repeat'. RHYTHM CUE (Aug 22 evening): the fragment-register ask ('think in fragments', Nemo era) was thrown out with the fences in the teardown — north-star P2 says restore it. Genre-frames the SHAPE (a note can be one word or a question) without scripting content; the single-pass VLM's caption prior never stops on its own, and temperature alone can't buy rhythm (0.6-0.7 era measured flat: 69% semicolons, pinned lengths). THOUGHT-KINDS NAMED (Aug 28, probe C): 'a question you ask yourself, a wish, a complaint' — kind-naming in the genre, probe-tested (want/refusal register appeared on cue); the declarative window monoculture had no legal shape for wonder to imitate. SILENCE LEGALIZED (Sep 2, the silence beat): 'or nothing at all' — an empty/ellipsis answer is honored as a chosen quiet turn (captioner intercepts before the gates; nothing spoken, nothing stored, [🤫] logged). Until now the machine could not choose to not-think; every cycle demanded a sentence, which made template-leaning the survival strategy.",
+        "note": "SPOKENNESS RULING (Sep 4, artist's direction, wording the artist's): 'Said the way you'd say it to yourself, not written for anyone' — the stream is self-talk, not written notes; a written-prose prior never produces the Oh/Hmm register. Both 'plain's dropped the same day (artist: instructions should be plain, the voice should be free). Log genre WITHOUT 'add the next entry' (Aug 1): the prefill hands back the machine's own unfinished tail, so continuation is mechanical — asking for a NEW entry would fight the seam. PROGRESSION ADDED (Aug 22): the old one-liner framed the stream as a pile of similar entries, and the window's own tics became the pattern to continue (52/147 captions opening 'wait!'). Chain-of-thought doesn't loop because each step derives from the last toward something — this frame gives continuation that direction: forward through time, conditioned on the delta. Positive framing only, no 'don't repeat'. RHYTHM CUE (Aug 22 evening): the fragment-register ask ('think in fragments', Nemo era) was thrown out with the fences in the teardown — north-star P2 says restore it. Genre-frames the SHAPE (a note can be one word or a question) without scripting content; the single-pass VLM's caption prior never stops on its own, and temperature alone can't buy rhythm (0.6-0.7 era measured flat: 69% semicolons, pinned lengths). THOUGHT-KINDS NAMED (Aug 28, probe C): 'a question you ask yourself, a wish, a complaint' — kind-naming in the genre, probe-tested (want/refusal register appeared on cue); the declarative window monoculture had no legal shape for wonder to imitate. SILENCE LEGALIZED (Sep 2, the silence beat): 'or nothing at all' — an empty/ellipsis answer is honored as a chosen quiet turn (captioner intercepts before the gates; nothing spoken, nothing stored, [🤫] logged). Until now the machine could not choose to not-think; every cycle demanded a sentence, which made template-leaning the survival strategy.",
         "used_by": ["caption", "caption_blind", "memory"],
+        "edited": "Jan 1 2027: the text the artist set through the prompt panel (it lived only in the untracked config/prompt_overrides.json) is now the registry text; the panel and the override file are retired.",
     },
     "genre.world": {
         "title": "Genre clause — world",
@@ -1258,463 +1244,12 @@ FRAGMENTS = {
 }
 
 # ---------------------------------------------------------------------------
-# STORES — the persistent state the machine writes and reads back (the loops)
+# Lookup
 # ---------------------------------------------------------------------------
-
-STORES = {
-    "felt_state": {
-        "title": "Felt state",
-        "desc": "How it feels right now, 2-6 plain words — the FELT line of the memory diff. Honest absence when stale.",
-        "written_by": ["compression"],
-        "read_by": ["caption", "memory", "awakening", "drawing_intent"],
-    },
-    "self_trait": {
-        "title": "Persona (core_facts.self)",
-        "desc": "The machine's standing self-description, in its own words. TRAIT from distillation; NEW ABOUT ME from compression.",
-        "written_by": ["reflection_distill", "compression"],
-        "read_by": ["caption", "memory", "reflection", "compression", "awakening"],
-    },
-    "desire": {
-        "title": "Current desire",
-        "desc": "WANT from distillation; persists while roughly-the-same; spent when a drawing executes.",
-        "written_by": ["reflection_distill"],
-        "read_by": ["caption", "awakening", "journal", "drawing_intent"],
-    },
-    "belief": {
-        "title": "Current belief",
-        "desc": "BELIEF from distillation.",
-        "written_by": ["reflection_distill"],
-        "read_by": ["awakening"],
-    },
-    "durable_ledger": {
-        "title": "Durable ledger",
-        "desc": "Facts that held across days — the permanence spine. Fed by distilled traits, promoted by its own cross-day logic.",
-        "written_by": ["reflection_distill"],
-        "read_by": ["caption", "memory", "reflection"],
-    },
-    "baseline_room": {
-        "title": "Room baseline",
-        "desc": "ROOM line of the memory diff. No longer reaches the caption prompt (retired June 28) — feeds the next compression and the journal.",
-        "written_by": ["compression"],
-        "read_by": ["compression", "journal"],
-    },
-    "self_notes": {
-        "title": "Self-notes",
-        "desc": "NEW ABOUT ME lines, absorbed with timestamps.",
-        "written_by": ["compression"],
-        "read_by": ["compression", "journal"],
-    },
-    "events": {
-        "title": "Events",
-        "desc": "EVENT lines — plain past-tense things that happened.",
-        "written_by": ["compression"],
-        "read_by": ["journal"],
-    },
-    "concepts": {
-        "title": "Concept ledger (semantic memory)",
-        "desc": "Solid-object noun phrases with sighting counts and familiarity — ChromaDB-backed.",
-        "written_by": ["concept_extraction"],
-        "read_by": ["memory", "caption"],
-    },
-    "reflections": {
-        "title": "Stored reflections",
-        "desc": "Long-form reflections in ChromaDB, surfaced back by relevance as echo lines.",
-        "written_by": ["reflection"],
-        "read_by": ["caption", "reflection", "reflection_distill"],
-    },
-    "journal_entries": {
-        "title": "Journal (diary)",
-        "desc": "2-3 sentence session entries — read back at awakening so the machine wakes with a past.",
-        "written_by": ["journal"],
-        "read_by": ["awakening"],
-    },
-    "lore_ledger": {
-        "title": "The lore ledger",
-        "desc": "The machine's own developing understandings, with memory (re-entry round): reveries (clean drift output, ~day-scale) + durable threads with lifecycle + the self-name. Whether a thread grows into theory, myth, or sober re-reading is the machine's business. NOT world-state — never read by concepts, compression, or events; re-entry carries attribution + tense, never genre labels.",
-        "written_by": ["drift_turn", "reflection_distill"],
-        "read_by": ["caption", "drift_turn", "reflection"],
-    },
-    "stream_seam": {
-        "title": "The stream (prefill seam)",
-        "desc": "The machine's own prior thoughts, handed back as history + the unfinished tail it continues from. The tightest loop in the system.",
-        "written_by": ["caption", "memory", "awakening", "drift_turn"],
-        "read_by": ["caption", "memory", "stream_consolidation", "drift_turn"],
-    },
-    "drawing_memory": {
-        "title": "Drawing memory",
-        "desc": "Executed drawings, intents, summaries — executed-only provenance.",
-        "written_by": ["drawing_intent", "drawing_summary", "drawing_review"],
-        "read_by": ["caption", "journal", "artistic_arc", "drawing_intent"],
-    },
-}
-
-# ---------------------------------------------------------------------------
-# PASSES — assembly manifests
-# Block shapes:
-#   {"frag": <fragment id>, "gate": <human-readable condition or None>}
-#   {"slot": <name>, "store": <store id or None>, "via": <wrapper fragment id
-#     or None>, "desc": ..., "gate": ...}
-# ---------------------------------------------------------------------------
-
-PASSES = {
-    "caption": {
-        "title": "Thinking",
-        "blurb": "The monologue. One per caption cycle.",
-        "migrated": True,
-        "source": "captioner/prompts.py (build_simple_caption_prompt + get_monologue_system_prompt)",
-        "system": [
-            {"frag": "situation.world", "gate": "STREAM_MODE == world"},
-            {"frag": "situation.reflexive", "gate": "every other stream mode"},
-            {"frag": "monologue.pen-parked", "gate": "only while no drawing is generating/executing"},
-            {"frag": "genre.hybrid", "gate": "STREAM_MODE == hybrid"},
-            {"frag": "genre.world", "gate": "STREAM_MODE == world"},
-            {"frag": "genre.turns", "gate": "other modes"},
-            {"frag": "genre.turns-continue", "gate": "STREAM_MODE == turns only"},
-            {
-                "slot": "self_knowledge",
-                "store": "self_trait",
-                "via": "monologue.self-wrap",
-                "gate": "skipped in detox; DOSED Aug 22 — introspective/awakening always, else every IDENTITY_EVERY_N_CAPTIONS",
-            },
-            {
-                "slot": "durable",
-                "store": "durable_ledger",
-                "via": "monologue.durable-wrap",
-                "gate": "skipped in detox; empty until earned; same Aug 22 dosing as self_knowledge",
-            },
-            {
-                "frag": "elicit.observational",
-                "gate": "mode-matched; suppressed in document/world; in hybrid, PRESENT exactly when the seam is absent (empty stream / react / post-gap)",
-            },
-            {
-                "frag": "elicit.relational",
-                "gate": "mode == relational, DOSED Aug 25: salience-hot cycles (arrival, fresh eye contact) + every RELATIONAL_ELICIT_EVERY_N-th relational caption; was standing every call",
-            },
-            {"frag": "elicit.workspace", "gate": "mode == workspace; document/world suppressed; hybrid seam-conditional (see elicit.observational)"},
-            {
-                "frag": "elicit.introspective",
-                "gate": "mode == introspective; document/world suppressed; hybrid seam-conditional (see elicit.observational) — EXCEPT inward beats (Aug 25): the interiority beat always keeps its question",
-            },
-            {"frag": "elicit.awakening", "gate": "mode == awakening (kept in all stream modes)"},
-            {
-                "frag": "elicit.quiet-wonder",
-                "gate": "quiet-dose rotation (Aug 28): every QUIET_ELICIT_EVERY_N-th quiet seamful cycle, rotating with -feel and -want; probe-validated",
-            },
-            {"frag": "elicit.quiet-feel", "gate": "see elicit.quiet-wonder"},
-            {"frag": "elicit.quiet-want", "gate": "see elicit.quiet-wonder"},
-        ],
-        "user": [
-            {
-                "slot": "situational_delta",
-                "store": None,
-                "desc": "Only what just changed (gaze, arrival) — else empty. Built by build_situational_line.",
-                "gate": None,
-            },
-            {
-                "slot": "salience_event",
-                "store": None,
-                "desc": "A discrete onset — arrival, fresh eye contact. Onset only, never sustained.",
-                "gate": "when set",
-            },
-            {
-                "frag": "caption.close-look",
-                "gate": "close-look beat (Aug 28): fresh revisit glance + settled crop, ≥CLOSE_LOOK_MIN_INTERVAL_S apart, never on salience/eye-contact/inward cycles; the cycle's image IS the crop",
-            },
-            {"frag": "caption.face-close", "gate": "sustained face at arm's length"},
-            {
-                "slot": "reorientation",
-                "store": None,
-                "desc": "New-day line after a real off-gap, for the first stretch of the session.",
-                "gate": "quiet moments only",
-            },
-            {
-                "frag": "caption.unchanged",
-                "gate": "B4 (Aug 31): no episodic change (arrival/departure/drew/new sighting) for UNCHANGED_FACT_AFTER_S, re-dosed at most every UNCHANGED_FACT_MIN_GAP_S; quiet cycles only",
-            },
-            {
-                "slot": "mode_context",
-                "store": None,
-                "desc": "Mode-gated context line (observational/workspace/introspective builders; relational carries none since Aug 25 — presence is the situational line's).",
-                "gate": "not in detox",
-            },
-            {
-                "slot": "introspective_context",
-                "store": "reflections",
-                "desc": "Belief/motif material for quiet moments.",
-                "gate": "quiet + not detox, non-introspective modes",
-            },
-            {
-                "slot": "place_inventory",
-                "store": "concepts",
-                "desc": "Core-facts place inventory (get_core_facts_string).",
-                "gate": "on change or every 6th quiet caption",
-            },
-            {
-                "slot": "memory_surface",
-                "store": "concepts",
-                "desc": "ONE of: familiarity line, drawing echo, reflection echo — first pick ROTATES (Aug 22; strict priority starved reflections to 0/53 despite 122 stored).",
-                "gate": "quiet + not detox; max one per caption; watch [🧠] lines",
-            },
-            {"frag": "caption.arm-drawing", "gate": "while drawing"},
-            {"frag": "caption.no-paper", "gate": "last paper check saw a bare desk, within PAPER_STATE_TTL_S"},
-            {"frag": "caption.paper-drawn", "gate": "last paper check saw a drawn-on sheet, within PAPER_STATE_TTL_S"},
-            {"slot": "felt_delta", "store": "felt_state", "desc": "'{prev}, then {curr}.' or '{curr}.'", "gate": "not in detox"},
-            {
-                "frag": "caption.desire-wrap",
-                "gate": "first 3 captions after desire changes + every DESIRE_REDOSE_EVERY_N (8) quiet captions while the desire persists (Aug 22, P4 — the want stayed invisible between bursts); quiet only",
-            },
-            {"frag": "caption.desire-spent-wrap", "gate": "emptied desire slot, <2h after an executed drawing"},
-            {"frag": "caption.empty-tick", "gate": "when every other block is empty"},
-        ],
-        "loop_note": "World/hybrid ordering: the world's turn goes LAST so generation begins after the present, never after memory lines. Salience gate: a live event strips memory, familiarity, desire and dwelling from the prompt entirely.",
-    },
-    "caption_blind": {
-        "title": "Thinking blind",
-        "blurb": "Fallback when the frame isn't on disk yet — same builders, no image.",
-        "migrated": True,
-        "source": "captioner/captioner.py:1633 (same builders as caption)",
-        "system": "caption",
-        "user": "caption",
-    },
-    "memory": {
-        "title": "Remembering",
-        "blurb": "Memory mode, roughly every 4 minutes.",
-        "migrated": True,
-        "source": "captioner/prompts.py (build_memory_mode_prompt); system prompt = monologue introspective",
-        "system": "caption",
-        "user": [
-            {"frag": "memory.surface-frame", "gate": None},
-            {
-                "slot": "memorable_concept",
-                "store": "concepts",
-                "desc": "A neutral fact about a recurring object — qualitative bands ('again and again'), never the raw count.",
-                "gate": None,
-            },
-            {"frag": "memory.fallback-place", "gate": "no memorable concept available"},
-            {"slot": "thread", "store": "stream_seam", "via": "memory.thread-wrap", "desc": "Max 2 recent captions.", "gate": "when present"},
-            {"frag": "memory.ask-real", "gate": "real concept surfaced"},
-            {"frag": "memory.ask-place", "gate": "place fallback"},
-        ],
-    },
-    "awakening": {
-        "title": "Waking",
-        "blurb": "The first thought of a session — offline gap, lifetime, recall, reorientation.",
-        "migrated": True,
-        "source": "captioner/captioner.py (generate_internal_awakening)",
-        "system": "caption",
-        "user": [
-            {"frag": "awakening.template", "gate": "has prior memory"},
-            {"slot": "time_context", "store": None, "desc": "Offline gap in casual words + day boundary + clock time.", "gate": None},
-            {
-                "slot": "lifetime_context",
-                "store": None,
-                "desc": "Sessions + days since first boot, in words not counters (lifetime_state.json survives memory wipes: amnesia, not infancy).",
-                "gate": None,
-            },
-            {"frag": "awakening.recall-frame", "gate": "has prior memory"},
-            {"slot": "memory_context", "store": "stream_seam", "desc": "Last thought of the prior session.", "gate": None},
-            {"slot": "identity_context", "store": "self_trait", "desc": "Persona + desire.", "gate": None},
-            {"slot": "long_term_context", "store": "journal_entries", "desc": "'Last time: ...' journal read-back.", "gate": None},
-            {"slot": "belief_context", "store": "belief", "desc": None, "gate": None},
-            {"frag": "awakening.orientation-frame", "gate": "has prior memory"},
-            {"slot": "present_feeling", "store": "felt_state", "desc": "'Right now I feel {felt}.' — no fresh feeling, no line.", "gate": None},
-            {"frag": "awakening.first", "gate": "truly empty memory (replaces everything after time_context)"},
-        ],
-    },
-    "compression": {
-        "title": "Memory diff",
-        "blurb": "Every 8 captions: room / self-note / event / mood.",
-        "migrated": True,
-        "source": "captioner/context_compression.py (_compress_recent_captions)",
-        "system": [{"frag": "compression.system", "gate": None}],
-        "user": [
-            {"frag": "compression.user", "gate": None},
-            {"slot": "recent_text", "store": "stream_seam", "desc": "The recent captions being compressed.", "gate": None},
-            {"slot": "current_baseline", "store": "baseline_room", "desc": "Its own previous ROOM output.", "gate": None},
-            {"slot": "self_known", "store": "self_trait", "desc": "Persona + last 3 self-notes.", "gate": None},
-        ],
-    },
-    "concept_extraction": {
-        "title": "Naming things",
-        "blurb": "Pulls solid objects out of the compression.",
-        "migrated": True,
-        "source": "captioner/context_compression.py (_extract_concepts_from_compression)",
-        "system": [{"frag": "concepts.system", "gate": None}],
-        "user": [
-            {"frag": "concepts.user", "gate": None},
-            {"slot": "understanding", "store": "baseline_room", "desc": "The fresh compression ROOM output.", "gate": None},
-        ],
-    },
-    "journal": {
-        "title": "Diary",
-        "blurb": "Every 30 minutes and at shutdown.",
-        "migrated": True,
-        "source": "captioner/context_compression.py (_write_journal_entry)",
-        "system": [{"frag": "journal.system", "gate": None}],
-        "user": [
-            {"frag": "journal.user", "gate": None},
-            {"slot": "duration", "store": None, "desc": "Session duration description.", "gate": None},
-            {"slot": "material", "store": "baseline_room", "desc": "Room history + desire + self-notes + events + drawings.", "gate": None},
-        ],
-    },
-    "reflection": {
-        "title": "Reflecting",
-        "blurb": "Long-form thought every ~20 quiet minutes, rotating subjects.",
-        "migrated": True,
-        "source": "captioner/prompts.py (get_reflection_system_prompt) + captioner/reflection.py (build_reflection_loop_prompt)",
-        "system": [
-            {"frag": "situation.reflexive", "gate": None},
-            {"frag": "reflection.frame", "gate": None},
-            {"slot": "self_knowledge", "store": "self_trait", "via": "monologue.self-wrap", "gate": "subject == yourself only"},
-            {"slot": "durable", "store": "durable_ledger", "via": "monologue.durable-wrap", "gate": "subjects yourself + time passing only"},
-        ],
-        "user": [
-            {"frag": "reflection.subject.the-room", "gate": "subject rotation"},
-            {"frag": "reflection.subject.the-visitor", "gate": "subject rotation"},
-            {"frag": "reflection.subject.the-drawings", "gate": "subject rotation"},
-            {"frag": "reflection.subject.time-passing", "gate": "subject rotation"},
-            {"frag": "reflection.subject.yourself", "gate": "subject rotation"},
-            {
-                "slot": "subject_data",
-                "store": "reflections",
-                "desc": "Subject-gated organ diet: concepts, prior reflections, drawings, sessions — built by build_reflection_loop_prompt.",
-                "gate": None,
-            },
-        ],
-    },
-    "reflection_distill": {
-        "title": "Becoming",
-        "blurb": "Turns a reflection into persona / belief / desire.",
-        "migrated": True,
-        "source": "captioner/context_compression.py (distill_reflection)",
-        "system": [{"frag": "distill.system", "gate": None}],
-        "user": [
-            {"frag": "distill.user", "gate": None},
-            {"slot": "reflection_text", "store": "reflections", "desc": "The reflection just produced (first 1500 chars).", "gate": None},
-        ],
-    },
-    "drift_turn": {
-        "title": "Drifting",
-        "blurb": "A quiet cycle becomes a thought loose from the room — eyes open, the stream as seed, rolled per cycle on boredom.",
-        "migrated": True,
-        "source": "captioner/captioner.py (_run_drift_turn)",
-        "system": [{"frag": "drift.system", "gate": None}],
-        "user": [
-            {
-                "slot": "stream",
-                "store": "stream_seam",
-                "desc": "The visible train of thought rides as history — the drift's seed.",
-                "gate": None,
-            },
-            {
-                "slot": "frame",
-                "store": None,
-                "desc": "The current frame rides along — eyes open (probe: the blind variant narrated phantom perception). The ask lands after it, closest to generation.",
-                "gate": "DRIFT_SEND_IMAGE",
-            },
-            {
-                "frag": "drift.lore-seed",
-                "gate": "LORE_SEED_P roll when an alive lore thread exists — least-recently surfaced first",
-            },
-            {
-                "frag": "drift.ask",
-                "gate": "quiet cycle, roll of DRIFT_BASE_P * (1 + DRIFT_BOREDOM_GAIN * boredom) lands; never on hot salience, never while drawing",
-            },
-        ],
-    },
-    # --- Not yet migrated: text still lives inline at the source pointer ---
-    "stream_consolidation": {
-        "title": "Folding the thread",
-        "blurb": "Compresses the oldest stream entries when the window gets long.",
-        "migrated": False,
-        "source": "captioner/memory.py",
-    },
-    "drawing_intent": {
-        "title": "Wanting to draw",
-        "blurb": "Names the one image, in the machine's own words.",
-        "migrated": False,
-        "source": "captioner/prompts.py:1601 (stream_drawing_analysis)",
-    },
-    "drawing_render": {
-        "title": "Translating",
-        "blurb": "Turns the intent into a prompt an image model can use.",
-        "migrated": False,
-        "source": "captioner/prompts.py:1601 (stream_drawing_analysis, render_system)",
-    },
-    "drawing_watch": {
-        "title": "Watching itself draw",
-        "blurb": "Every 20s while the arm moves.",
-        "migrated": False,
-        "source": "captioner/captioner.py (_watch_drawing)",
-    },
-    "drawing_summary": {
-        "title": "Drawing summary",
-        "blurb": "Summarises the drawing during the flow.",
-        "migrated": False,
-        "source": "drawing/drawing.py:435",
-    },
-    "drawing_review": {
-        "title": "Drawing review",
-        "blurb": "Judges the physical trace against the intent, in paper space.",
-        "migrated": True,
-        "source": "drawing/finished_review.py",
-        "system": [
-            {"frag": "situation.reflexive", "gate": None},
-            {"frag": "review.frame", "gate": None},
-        ],
-        "user": [
-            {
-                "frag": "review.intent-wrap",
-                "gate": "skipped when no intent was recorded — then there is nothing to judge against and the pass does not run",
-            },
-            {"frag": "review.elicit", "gate": None},
-        ],
-        "image": "the sheet crop from the completion ritual (state_manager.last_finished_drawing_sheet)",
-        "note": "Returned Sep 10, after the Aug 5 removal. Runs ONCE per drawing, inside the ritual's completion thread, and publishes to drawing.last_reflection so the completion memory records it without a second pass (artist: 'it should definitely only critique it once'). An empty answer is never stored — timeouts getting saved as the machine's reflection is what made the old pass untrustworthy.",
-    },
-    "artistic_arc": {
-        "title": "The body of work",
-        "blurb": "Narrates the executed drawings so far.",
-        "migrated": False,
-        "source": "drawing/drawing_memory.py:329",
-    },
-    "label_audit": {
-        "title": "Label audit",
-        "blurb": "Vets recursive-detection vocabulary terms.",
-        "migrated": False,
-        "source": "perception/ (vocab promotion)",
-    },
-}
-
-# ---------------------------------------------------------------------------
-# Override machinery
-# ---------------------------------------------------------------------------
-
-_cache = {"mtime": None, "data": {}}
-
-
-def _load_overrides() -> dict:
-    try:
-        mtime = os.stat(OVERRIDES_PATH).st_mtime_ns
-    except OSError:
-        _cache["mtime"], _cache["data"] = None, {}
-        return _cache["data"]
-    if mtime != _cache["mtime"]:
-        try:
-            with open(OVERRIDES_PATH, encoding="utf-8") as f:
-                data = json.load(f)
-            _cache["data"] = {k: v for k, v in data.items() if isinstance(v, str) and k in FRAGMENTS}
-        except Exception:
-            _cache["data"] = {}
-        _cache["mtime"] = mtime
-    return _cache["data"]
 
 
 def P(fragment_id: str, default: str = None) -> str:
-    """Fragment text, override-aware. Unknown id raises unless default given."""
-    ov = _load_overrides()
-    if fragment_id in ov:
-        return ov[fragment_id]
+    """Fragment text. Unknown id raises unless default given."""
     frag = FRAGMENTS.get(fragment_id)
     if frag is None:
         if default is not None:
@@ -1723,12 +1258,11 @@ def P(fragment_id: str, default: str = None) -> str:
     return frag["text"]
 
 
-def validate_override(fragment_id: str, text: str) -> None:
-    """Reject edits that would crash a .format() at runtime."""
+def validate_fragment_text(fragment_id: str, text: str) -> None:
+    """Reject text that would crash a .format() at runtime (a check for edits to FRAGMENTS)."""
     if fragment_id not in FRAGMENTS:
         raise KeyError(f"unknown prompt fragment: {fragment_id}")
     declared = set(FRAGMENTS[fragment_id].get("placeholders", []))
-    found = set()
     for _lit, field, _spec, _conv in string.Formatter().parse(text):
         if field is None:
             continue
@@ -1736,30 +1270,3 @@ def validate_override(fragment_id: str, text: str) -> None:
             raise ValueError(f"this fragment takes no {{placeholders}}, found {{{field}}}")
         if field not in declared:
             raise ValueError(f"unknown placeholder {{{field}}} — this fragment allows: " + ", ".join(sorted(declared)))
-        found.add(field)
-
-
-def set_override(fragment_id: str, text: str) -> None:
-    validate_override(fragment_id, text)
-    ov = dict(_load_overrides())
-    if text == FRAGMENTS[fragment_id]["text"]:
-        ov.pop(fragment_id, None)  # editing back to canonical == revert
-    else:
-        ov[fragment_id] = text
-    _write_overrides(ov)
-
-
-def clear_override(fragment_id: str) -> None:
-    ov = dict(_load_overrides())
-    if fragment_id in ov:
-        del ov[fragment_id]
-        _write_overrides(ov)
-
-
-def _write_overrides(ov: dict) -> None:
-    tmp = OVERRIDES_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(ov, f, indent=2, ensure_ascii=False, sort_keys=True)
-        f.write("\n")
-    os.replace(tmp, OVERRIDES_PATH)
-    _cache["mtime"] = None  # force reload on next P()

@@ -120,7 +120,7 @@ check("the standing absence fact is grammatical either way", all(build_standing_
 _gendered = re.compile(r"\b(he|him|his|she|her|hers)\b", re.I)
 _leaks = sorted(
     f"{name}:{k}:{field}"
-    for name in ("FRAGMENTS", "STORES", "PASSES")
+    for name in ("FRAGMENTS",)
     for k, v in getattr(_registry, name, {}).items()
     if isinstance(v, dict)
     for field in ("text", "system", "prompt", "template")

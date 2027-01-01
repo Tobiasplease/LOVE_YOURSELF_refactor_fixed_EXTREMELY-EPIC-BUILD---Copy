@@ -19,6 +19,18 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## REMOVED Jan 1 2027 — the prompt panel
+
+Artist: the panel never really worked; a new one may come later. Removed
+`prompt_panel/` (server on :8770 + index.html), the registry's STORES and PASSES
+tables (panel-only metadata, ~430 lines) and the override machinery
+(`config/prompt_overrides.json`, `set_override` / `clear_override` /
+`_load_overrides`). The one live override, `genre.hybrid`, is now the registry
+text, so all 157 fragments return exactly what they returned before (checked).
+Edit `captioner/prompt_registry.py` and restart. `validate_override` is now
+`validate_fragment_text`. Older entries below that mention the panel or the
+override file describe the past.
+
 ## CHANGED Jan 1 2027 — the live settings are the defaults (system map step 1)
 
 A bare `python machine.py` used to run a different machine from the launcher:

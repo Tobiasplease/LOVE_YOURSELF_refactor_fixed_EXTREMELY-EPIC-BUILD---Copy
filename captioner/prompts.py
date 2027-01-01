@@ -9,8 +9,7 @@ from captioner.prompt_registry import P
 from config import config
 
 # ===== PROMPT BUILDERS =====
-# Authored fragment TEXT lives in captioner/prompt_registry.py (editable live
-# via the prompt panel + config/prompt_overrides.json). This module keeps the
+# Authored fragment TEXT lives in captioner/prompt_registry.py. This module keeps the
 # assembly logic: gates, modes, ordering.
 
 # === SYSTEM PROMPTS ===

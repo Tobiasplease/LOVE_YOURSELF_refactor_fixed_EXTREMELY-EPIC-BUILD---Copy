@@ -224,14 +224,14 @@ def test_clocks_gone():
 
 
 def test_registry_panel_path():
-    print("\n[6] registry + panel edit path")
+    print("\n[6] registry text checks")
     import string as _string
 
-    from captioner.prompt_registry import FRAGMENTS, PASSES, validate_override
+    from captioner.prompt_registry import FRAGMENTS, validate_fragment_text
 
     def ok(fid, text):
         try:
-            validate_override(fid, text)
+            validate_fragment_text(fid, text)
             return True
         except (KeyError, ValueError):
             return False
@@ -241,10 +241,6 @@ def test_registry_panel_path():
     check("bogus placeholder rejected", not ok("drift.ask", "where does it {bogus}?"))
     check("unknown fragment rejected", not ok("story.ask", "gone"))
 
-    p = PASSES.get("drift_turn", {})
-    frags = [b["frag"] for b in p.get("system", []) + p.get("user", []) if "frag" in b]
-    check("drift_turn pass declared + migrated", p.get("migrated") is True)
-    check("pass references only real fragments", frags and all(f in FRAGMENTS for f in frags), str(frags))
 
     # consistency sweep: any fragment whose text has {fields} must declare them
     undeclared = []
