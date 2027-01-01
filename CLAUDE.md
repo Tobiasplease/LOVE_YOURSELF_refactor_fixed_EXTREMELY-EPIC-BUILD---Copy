@@ -22,6 +22,9 @@ python machine.py     # or ./run_38.sh (explicit pin, same result)
 ./run_27b.sh          # the 3.6-27B hybrid stack
 ./run_9b.sh           # the 9B arm, with the sampling it was tuned for
 
+# Setup utility: BIOS-style settings menu; saves config/settings.json
+./settings.sh
+
 # Run with configuration overrides
 python machine.py --config_override config/debug_config.json
 python machine.py --config_override config/debug_captions_only.json

@@ -19,6 +19,24 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## NEW Jan 1 2027 — the setup utility (BIOS-style settings menu)
+
+`./settings.sh` (= `python tools/settings_tui.py`): a keyboard menu in the
+terminal (stdlib curses, works over SSH). Pages: Voice, Experiments, Gaze, Mood
+and body, Drawing, Model server (73 settings, each with a plain description,
+its default and limits), plus Advanced (every config value, read only) and
+BIOS actions (save, save and restart machine, discard, load defaults). Safety
+rails are not in the menu (`tools/settings_schema.py` LOCKED).
+
+Saved to `config/settings.json`, which holds only what differs from the
+defaults. `config/settings_file.py` applies it twice: into the environment at
+the top of `config/config.py` (env-read settings, derived values, and modules
+that read the environment directly) and onto the module at the end (plain
+constants). A variable exported in the shell still wins. The mood dials of
+`mood/situation.py` now have `config.py` entries (`MOOD_*`, same defaults).
+Checks: `python tools/settings_tui.py --check` (menu against config.py),
+`python debug/test_settings.py` (the file reaches the machine, 11 cases).
+
 ## REMOVED Jan 1 2027 — the prompt panel
 
 Artist: the panel never really worked; a new one may come later. Removed

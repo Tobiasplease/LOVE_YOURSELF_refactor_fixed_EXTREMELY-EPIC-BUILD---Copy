@@ -1,6 +1,14 @@
 LIGHTBULB_SENSITIVITY = 1.5  # Default sensitivity for frame diff to PWM mapping
 import os
 
+# Jan 1 2027: config/settings.json (written by the setup utility,
+# tools/settings_tui.py) holds what was changed from the defaults below. It is
+# applied here into the environment and again at the end of this file onto the
+# module; an exported variable still wins. See config/settings_file.py.
+from config import settings_file as _settings_file  # noqa: E402
+
+_settings_file.apply_env()
+
 # All prompts now imported from captioner.prompts
 
 # === SERIAL SETTINGS ===
@@ -153,6 +161,34 @@ GAZE_MICRO_RATE_MULT = float(os.getenv("GAZE_MICRO_RATE_MULT", 1.0))
 # "situation" = mood/situation.py (situation, inertia, wander, daily temperament,
 # waking state). Drives gaze physics, sway, micro-glances, breathing, kinetic bus.
 MOOD_BODY_SOURCE = os.getenv("MOOD_BODY_SOURCE", "situation")
+# Jan 1 2027: the situation mood's dials (mood/situation.py), here so the setup
+# utility can reach them. Event gains scale with the day's sensitivity.
+MOOD_WANDER_V = float(os.getenv("MOOD_WANDER_V", 0.12))  # how far pleasantness wanders on its own
+MOOD_WANDER_A = float(os.getenv("MOOD_WANDER_A", 0.12))  # how far energy wanders on its own
+MOOD_WANDER_TAU_S = float(os.getenv("MOOD_WANDER_TAU_S", 900.0))  # how slowly the wander turns
+MOOD_SENS_SPREAD = float(os.getenv("MOOD_SENS_SPREAD", 0.3))  # how different one day's sensitivity can be from another's
+MOOD_VOL_SPREAD = float(os.getenv("MOOD_VOL_SPREAD", 0.3))  # same, for restlessness
+MOOD_DAYCURVE = float(os.getenv("MOOD_DAYCURVE", 0.06))  # energy lift mid-afternoon, dip at night
+MOOD_LABEL_HOLD_S = float(os.getenv("MOOD_LABEL_HOLD_S", 60.0))  # a new mood or body state must hold this long to show
+MOOD_TAU_V_S = float(os.getenv("MOOD_TAU_V_S", 600.0))  # how slowly pleasantness follows the situation
+MOOD_TAU_A_S = float(os.getenv("MOOD_TAU_A_S", 300.0))  # how slowly energy follows the situation
+MOOD_WAKE_JOLT = float(os.getenv("MOOD_WAKE_JOLT", 0.25))  # extra energy on waking after a day or more dark
+MOOD_WAKE_CARRY_H = float(os.getenv("MOOD_WAKE_CARRY_H", 12.0))  # how long the last feeling carries across a shutdown
+MOOD_WAKE_V_NOISE = float(os.getenv("MOOD_WAKE_V_NOISE", 0.15))
+MOOD_WAKE_A_NOISE = float(os.getenv("MOOD_WAKE_A_NOISE", 0.08))
+MOOD_FATIGUE_PER_H = float(os.getenv("MOOD_FATIGUE_PER_H", 0.03))  # energy lost per hour awake
+MOOD_ALONE_PER_H = float(os.getenv("MOOD_ALONE_PER_H", 0.015))  # pleasantness lost per hour alone
+MOOD_STILL_PER_H = float(os.getenv("MOOD_STILL_PER_H", 0.03))  # energy lost per hour of a still room
+MOOD_NIGHT_AROUSAL = float(os.getenv("MOOD_NIGHT_AROUSAL", 0.1))
+MOOD_REFUSAL_VALENCE = float(os.getenv("MOOD_REFUSAL_VALENCE", 0.08))  # per rejected thought (frustration)
+MOOD_REFUSAL_AROUSAL = float(os.getenv("MOOD_REFUSAL_AROUSAL", 0.05))
+MOOD_SETTLED_VALENCE = float(os.getenv("MOOD_SETTLED_VALENCE", 0.15))  # after a reflection completes
+MOOD_SETTLED_AROUSAL = float(os.getenv("MOOD_SETTLED_AROUSAL", 0.1))
+MOOD_PRESENCE_VALENCE = float(os.getenv("MOOD_PRESENCE_VALENCE", 0.1))  # someone in the room
+MOOD_PRESENCE_AROUSAL = float(os.getenv("MOOD_PRESENCE_AROUSAL", 0.2))
+MOOD_SCARE_AROUSAL = float(os.getenv("MOOD_SCARE_AROUSAL", 0.3))  # a movement in a room empty for 10+ minutes
+MOOD_SCARE_HOLD_S = float(os.getenv("MOOD_SCARE_HOLD_S", 300.0))
+MOOD_SITUATION_LOG_S = float(os.getenv("MOOD_SITUATION_LOG_S", 300.0))
 # Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
 # the frames before the server pairs them into super-frames; CRF 16 at
 # "veryfast" keeps the detail for a few ms more. Defaults are the old encode.
@@ -2114,3 +2150,7 @@ DURABLE_IN_FRAME = os.getenv("DURABLE_IN_FRAME", "false").lower() in (
     "1",
     "yes",
 )  # Sep 8: the stayed-true line was 40 first-person self-indictments; a standing description is stage direction
+
+# Jan 1 2027: the setup utility's values for settings that are plain constants
+# above (see the note at the top and config/settings_file.py).
+_settings_file.apply_attrs(globals())
