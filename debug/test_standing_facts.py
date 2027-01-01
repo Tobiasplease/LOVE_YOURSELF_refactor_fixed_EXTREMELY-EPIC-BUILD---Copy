@@ -23,6 +23,10 @@ _el.episodic_log.get_last_event = lambda etype: None  # no real ledger events in
 # default is asserted below so nobody re-enables it by accident.
 from config import config as _abl_cfg  # noqa: E402
 
+# The legacy head line is tested as an option: default since Jan 1 2027 is the fixation gaze (no head line) with quiet subtraction.
+_abl_cfg.GAZE_MODE = "legacy"
+_abl_cfg.QUIET_SUBTRACTION = False
+
 _ABL_DURATION_OFF = _abl_cfg.CAPTION_DURATION_LINES is False
 _abl_cfg.CAPTION_DURATION_LINES = True
 

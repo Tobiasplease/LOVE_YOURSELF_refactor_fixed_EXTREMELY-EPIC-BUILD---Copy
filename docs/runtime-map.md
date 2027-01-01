@@ -19,6 +19,25 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## CHANGED Jan 1 2027 — the live settings are the defaults (system map step 1)
+
+A bare `python machine.py` used to run a different machine from the launcher:
+legacy gaze, the engine mood on the body, the pre-Dec-8 voice, and llama-server
+without `--parallel 1` (the Oct 19 OOM fix). The 17 switches from
+`start_impostor.sh`'s VOICE_ENV are now the defaults in `config/config.py`
+(`GAZE_MODE=fixation`, `GAZE_FOLLOWUP=act`, `GAZE_SETTLED_CLIPS`,
+`MOOD_BODY_SOURCE=situation`, `AROUSAL_TEMP_SPAN=0`, `CAPTION_NUM_PREDICT=110`,
+`CAPTION_THINKING` with types drift_turn/wander_hop/memory,
+`CAPTION_FELT_WORDS=false`, `CAPTION_IDENTITY_LINES=false`, `CAPTION_VIEW_TIME`,
+`QUIET_SUBTRACTION`, `PHANTOM_PRESENCE_GATE=false`, `STREAM_WINDOW=8`,
+`DECIDE_EVERY_N=8`, clip CRF 16 / veryfast), `LLAMA_EXTRA_ARGS` defaults to
+`-fa on --parallel 1`, and a bare boot with no display sets
+`QT_QPA_PLATFORM=offscreen`. Checked by dumping all 549 settings with and
+without the launcher's environment: identical; the launcher's own values are
+unchanged. `start_impostor.sh` keeps VOICE_ENV empty, for one-run variants.
+Tests that exercise switched-off options now set those options themselves
+(`test_phantom_presence`, `test_standing_facts`, `test_tedium`).
+
 ## LIVE Jan 1 2027 — the body moves by the situation mood; the camera glances again, sparingly
 
 Artist: organic movement back in the camera, mood dependent and sparing (the

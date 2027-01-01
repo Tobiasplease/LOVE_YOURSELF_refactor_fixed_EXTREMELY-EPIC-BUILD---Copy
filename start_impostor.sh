@@ -40,7 +40,11 @@ STOP_FILE="$REPO/STOP"
 #   AROUSAL_TEMP_SPAN=0            the (mostly "settled"/"drained") mood read stops cooling the caption temperature
 # Jan 1:
 #   MOOD_BODY_SOURCE=situation     the body (gaze, breathing, kinetic bus) moves by the situation mood
-VOICE_ENV="export CAPTION_NUM_PREDICT=110 CAPTION_THINKING=true CAPTION_THINKING_BUDGET=200 VIDEO_CLIP_CRF=16 VIDEO_CLIP_PRESET=veryfast QUIET_SUBTRACTION=true DECIDE_EVERY_N=8 STREAM_WINDOW=8 PHANTOM_PRESENCE_GATE=false CAPTION_THINKING_TYPES=drift_turn,wander_hop,memory CAPTION_FELT_WORDS=false CAPTION_IDENTITY_LINES=false CAPTION_VIEW_TIME=true GAZE_SETTLED_CLIPS=true GAZE_MODE=fixation GAZE_FOLLOWUP=act AROUSAL_TEMP_SPAN=0 MOOD_BODY_SOURCE=situation"
+# Jan 1 2027: every switch above is now the DEFAULT in config/config.py (and
+# --parallel 1 in utils/llama_server.py), so a bare `python machine.py` runs the
+# same machine as this loop. The list stays as the record of when each changed.
+# To try a variant for one run, export it here, e.g. VOICE_ENV="export GAZE_MODE=legacy".
+VOICE_ENV=""
 
 rm -f "$STOP_FILE"
 tmux kill-session -t "$SESSION_NAME" 2>/dev/null
@@ -52,7 +56,7 @@ sleep 1
 
 tmux new-session -d -s "$SESSION_NAME" -n Machine
 tmux send-keys -t "$SESSION_NAME:0" "cd $REPO" C-m
-tmux send-keys -t "$SESSION_NAME:0" "$VOICE_ENV" C-m
+if [ -n "$VOICE_ENV" ]; then tmux send-keys -t "$SESSION_NAME:0" "$VOICE_ENV" C-m; fi
 tmux send-keys -t "$SESSION_NAME:0" \
   'while [ ! -f STOP ]; do echo "=== starting machine (3.8 stack, Dec 8 voice) ==="; ./run_38.sh; echo "=== machine exited — restarting in 5s (./stop_machine.sh to end) ==="; sleep 5; done; echo "=== STOP present — supervisor loop ended ==="' C-m
 

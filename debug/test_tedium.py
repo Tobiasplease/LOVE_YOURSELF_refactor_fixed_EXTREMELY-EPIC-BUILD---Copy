@@ -17,6 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from captioner.tedium import Tedium, pressing, unbearable  # noqa: E402
 from config import config as cfg  # noqa: E402
 
+cfg.GAZE_MODE = "legacy"  # the LOOK/EXPECT ask exists only with the legacy gaze (default since Jan 1 2027: fixation)
+
 fails = 0
 
 

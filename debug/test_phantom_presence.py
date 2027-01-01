@@ -13,6 +13,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from captioner.captioner import Captioner  # noqa: E402
 from captioner.prompt_registry import FRAGMENTS  # noqa: E402
 from captioner.prompts import determine_prompt_mode  # noqa: E402
+from config import config as _cfg  # noqa: E402
+
+_cfg.PHANTOM_PRESENCE_GATE = True  # the gate is off by default since Dec 8 (launcher) / Jan 1 (config); this tests the gate itself
 
 fails = 0
 

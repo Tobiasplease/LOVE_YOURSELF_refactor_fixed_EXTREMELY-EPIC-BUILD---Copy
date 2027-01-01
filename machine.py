@@ -11,6 +11,11 @@ import sys
 import threading
 import time
 
+# Jan 1 2027: a bare boot gets run_38.sh's headless Qt setting too (no display
+# at all → offscreen); run_38.sh still also catches a dead DISPLAY.
+if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 # Before ANY project import can write a timestamp: if the RTC booted us into
 # the future, let NTP step the clock BEFORE the run exists, and watch for
 # steps after that (a mid-run step froze run 980f6e82 for what would have

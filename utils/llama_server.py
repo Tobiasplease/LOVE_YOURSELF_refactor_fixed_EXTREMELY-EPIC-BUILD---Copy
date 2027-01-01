@@ -642,7 +642,7 @@ def start_server(model_path: str = None, mmproj_path: str = None, ctx_size: int 
     # the CLIENT (utils/image_tokens) — every call sizes its own picture, the
     # crops and reviews keep 1024, the room view follows attention. The server
     # flag would defeat that, so the default no longer carries it.
-    extra = os.getenv("LLAMA_EXTRA_ARGS", "-fa on").split()
+    extra = os.getenv("LLAMA_EXTRA_ARGS", "-fa on --parallel 1").split()  # Jan 1 2027: --parallel 1 (the Oct 19 OOM fix) is the default, not only run_38.sh's
     if extra:
         cmd.extend(extra)
 

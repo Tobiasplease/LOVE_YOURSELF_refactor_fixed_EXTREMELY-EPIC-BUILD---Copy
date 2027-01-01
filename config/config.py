@@ -89,7 +89,7 @@ VIDEO_NATIVE_SCALE = os.getenv("VIDEO_NATIVE_SCALE", "960:540")
 # until the words are back — so a caption is about the view the head is still
 # on. Frame pose tags are read GAZE_POSE_LAG_S in the past, since the picture
 # follows the command about that late (debug/eye_motion_probe.py, Dec 18).
-GAZE_SETTLED_CLIPS = os.getenv("GAZE_SETTLED_CLIPS", "false").lower() in ("true", "1", "yes")
+GAZE_SETTLED_CLIPS = os.getenv("GAZE_SETTLED_CLIPS", "true").lower() in ("true", "1", "yes")
 GAZE_POSE_LAG_S = float(os.getenv("GAZE_POSE_LAG_S", 0.5))
 GAZE_SETTLE_QUIET_S = float(os.getenv("GAZE_SETTLE_QUIET_S", 0.3))  # no commanded motion for this long counts as stopped
 GAZE_SETTLE_MAX_WAIT_S = float(os.getenv("GAZE_SETTLE_MAX_WAIT_S", 4.0))  # give up waiting and cut from what there is
@@ -108,7 +108,7 @@ GAZE_HOLD_SWAY_DEG = float(os.getenv("GAZE_HOLD_SWAY_DEG", 1.0))
 # the head: a face takes it at once, a body after GAZE_BODY_CAPTURE_S, sudden
 # movement in a still view briefly, the model after each caption, a fallback
 # wander otherwise. "legacy" = the Dec 21 state machine.
-GAZE_MODE = os.getenv("GAZE_MODE", "legacy")
+GAZE_MODE = os.getenv("GAZE_MODE", "fixation")
 # Commanded degrees per frame width / height, from the Dec 18 eye probe (4.0
 # px/deg pan and 2.3 px/deg tilt at 320x240). Not the lens's FOV: what one
 # commanded degree does to the picture.
@@ -134,7 +134,7 @@ GAZE_WANDER_MAX_S = float(os.getenv("GAZE_WANDER_MAX_S", 75.0))
 # The private question after each caption: "off", "shadow" (asked and logged,
 # not acted on) or "act". Asked under the caption's own inference slot so it
 # reuses the cached clip; GAZE_FOLLOWUP_TIMEOUT_S bounds a cache miss.
-GAZE_FOLLOWUP = os.getenv("GAZE_FOLLOWUP", "off")
+GAZE_FOLLOWUP = os.getenv("GAZE_FOLLOWUP", "act")
 GAZE_FOLLOWUP_TIMEOUT_S = float(os.getenv("GAZE_FOLLOWUP_TIMEOUT_S", 3.0))
 # Dec 30: the private question also carries how long the eyes have been where
 # they are, its own last few turns and how often it chose to stay, so it can
@@ -152,12 +152,12 @@ GAZE_MICRO_RATE_MULT = float(os.getenv("GAZE_MICRO_RATE_MULT", 1.0))
 # engine (the LLM read of the machine's own captions plus a slow sine);
 # "situation" = mood/situation.py (situation, inertia, wander, daily temperament,
 # waking state). Drives gaze physics, sway, micro-glances, breathing, kinetic bus.
-MOOD_BODY_SOURCE = os.getenv("MOOD_BODY_SOURCE", "engine")
+MOOD_BODY_SOURCE = os.getenv("MOOD_BODY_SOURCE", "situation")
 # Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
 # the frames before the server pairs them into super-frames; CRF 16 at
 # "veryfast" keeps the detail for a few ms more. Defaults are the old encode.
-VIDEO_CLIP_PRESET = os.getenv("VIDEO_CLIP_PRESET", "ultrafast")
-VIDEO_CLIP_CRF = os.getenv("VIDEO_CLIP_CRF", "")
+VIDEO_CLIP_PRESET = os.getenv("VIDEO_CLIP_PRESET", "veryfast")
+VIDEO_CLIP_CRF = os.getenv("VIDEO_CLIP_CRF", "16")
 MOTION_THRESHOLD = float(os.getenv("MOTION_THRESHOLD", "0.015"))  # frame diff below this = static, use a single image
 # How many frames a video call actually sends (Aug 2). The buffer collects up to
 # six; six were being sent, ~4k image tokens per call, and on the 27B that is
@@ -269,7 +269,7 @@ UNNAMED_OBJECT_MIN_CONF = float(os.getenv("UNNAMED_OBJECT_MIN_CONF", 0.30))  # a
 # edge. Always computed and logged (view_time); CAPTION_VIEW_TIME decides
 # whether it reaches the caption. Not the Oct 18 stasis counters: every line is
 # about a thing in view and changes when the gaze moves.
-CAPTION_VIEW_TIME = os.getenv("CAPTION_VIEW_TIME", "false").lower() in ("true", "1", "yes")
+CAPTION_VIEW_TIME = os.getenv("CAPTION_VIEW_TIME", "true").lower() in ("true", "1", "yes")
 VIEW_VISIT_GAP_S = float(os.getenv("VIEW_VISIT_GAP_S", 45))  # detector passes run every 4 s, up to 30 s while the head moves
 VIEW_AWAY_MIN_S = float(os.getenv("VIEW_AWAY_MIN_S", 300))
 VIEW_HELD_EDGES_S = [float(x) for x in os.getenv("VIEW_HELD_EDGES_S", "120,300,600,1200,2400,3600,7200").split(",")]
@@ -968,7 +968,7 @@ SCENE_MOTION_MIN_FRAMES = 2  # frames in the 10s window that must exceed it
 # assistant turns so each caption continues a visible thought. 0 disables and
 # reverts to amnesiac single-turn captions.
 STREAM_WINDOW = int(
-    os.getenv("STREAM_WINDOW", 24)
+    os.getenv("STREAM_WINDOW", 8)
 )  # ENV-TUNABLE July 28 (window size is an information budget: the model repeats what it can't see it already said — six entries is ~40s of visible selfhood, a 9B-era relic per north-star P5; the 27B holds 20-30). # how many prior captions the model sees as its own turns. ON (June 28) now the base voice is healthy: chiefly to break the amnesiac REPETITION (the persistent "dust motes" tic — each call couldn't see it already said it). Admissibility-gated (_stream_admissible: no meta, no markdown/stage-directions); gaps render as "(… later)" lines (STREAM_GAP_MARK_SECONDS), only ≥STREAM_BREAK_SECONDS restarts it. WATCH: the stream amplifies whatever register is in the window — if it breeds purple instead of varying, set back to 0.
 # Gaps in the stream (Aug 20, the felt-time fix): a silence used to WIPE the
 # stream at 180s — amnesia presented as continuity (the machine resumed with
@@ -1094,7 +1094,7 @@ CAPTION_DRY_LAST_N = int(os.getenv("CAPTION_DRY_LAST_N", 384))
 # One line per caption; turn it off once the question is answered.
 LLM_CACHE_LOG = os.getenv("LLM_CACHE_LOG", "true").lower() in ("true", "1", "yes")
 
-CAPTION_NUM_PREDICT = int(os.getenv("CAPTION_NUM_PREDICT", 38))  # one or two sentences
+CAPTION_NUM_PREDICT = int(os.getenv("CAPTION_NUM_PREDICT", 110))  # one or two sentences
 CAPTION_NUM_PREDICT_INWARD = int(os.getenv("CAPTION_NUM_PREDICT_INWARD", 70))  # inward / close-look beats
 # Dec 8: a short look before speaking (utils/llama_server._apply_caption_thinking).
 # The voice glances and takes a mannequin for a person; with thinking on it can
@@ -1102,14 +1102,14 @@ CAPTION_NUM_PREDICT_INWARD = int(os.getenv("CAPTION_NUM_PREDICT_INWARD", 70))  #
 # cap on thinking tokens (~30 tok/s here: 200 ≈ 6-7 s extra per caption). The
 # hybrid prefill cannot ride with thinking, so the seam folds into the stream.
 # Reasoning is logged to event_log/caption_thinking.jsonl.
-CAPTION_THINKING = os.getenv("CAPTION_THINKING", "false").lower() in ("true", "1", "yes")
+CAPTION_THINKING = os.getenv("CAPTION_THINKING", "true").lower() in ("true", "1", "yes")
 CAPTION_THINKING_BUDGET = int(os.getenv("CAPTION_THINKING_BUDGET", 200))
 # Which calls think (Dec 18). Over Dec 8-18, 85-90% of caption thoughts ran out
 # their budget and 22-32% of replies were stubs under 45 characters; on drift,
 # wander and memory the thinking took verbatim copies 3 -> 0 (Dec 8), so those
 # can keep it while the caption speaks without it.
 CAPTION_THINKING_TYPES = tuple(
-    t.strip() for t in os.getenv("CAPTION_THINKING_TYPES", "caption,caption_reroute,drift_turn,wander_hop,memory").split(",") if t.strip()
+    t.strip() for t in os.getenv("CAPTION_THINKING_TYPES", "drift_turn,wander_hop,memory").split(",") if t.strip()
 )
 # Appended to the hidden reasoning when the budget runs out, so the thought
 # closes instead of spilling into the reply. Never reaches the voice.
@@ -1305,7 +1305,7 @@ ENTITY_VETO_GAZE_TOL_DEG = float(os.getenv("ENTITY_VETO_GAZE_TOL_DEG", 12.0))
 # Phantom presence gate (Sep 4 evening): a present-tense third-person claim while the
 # adjudicated belief says nobody is here is spoken but never STORED — the stream is
 # the belief, and storing these is how the artist outlived their own departure.
-PHANTOM_PRESENCE_GATE = os.getenv("PHANTOM_PRESENCE_GATE", "true").lower() == "true"
+PHANTOM_PRESENCE_GATE = os.getenv("PHANTOM_PRESENCE_GATE", "false").lower() == "true"
 
 # Session re-ID (Aug 5, layer 2 of the false-arrival fix): person crops are
 # embedded into a rolling session gallery; when the presence belief has lapsed
@@ -1393,8 +1393,8 @@ CAPTION_DURATION_LINES = os.getenv("CAPTION_DURATION_LINES", "false").lower() in
 # the carried question and the name stop riding caption calls; reflections
 # still see them. The question had carried one premise for ten days ("Why did
 # the figure in the striped sweater stay so long?").
-CAPTION_FELT_WORDS = os.getenv("CAPTION_FELT_WORDS", "true").lower() in ("1", "true", "yes")
-CAPTION_IDENTITY_LINES = os.getenv("CAPTION_IDENTITY_LINES", "true").lower() in ("1", "true", "yes")
+CAPTION_FELT_WORDS = os.getenv("CAPTION_FELT_WORDS", "false").lower() in ("1", "true", "yes")
+CAPTION_IDENTITY_LINES = os.getenv("CAPTION_IDENTITY_LINES", "false").lower() in ("1", "true", "yes")
 
 COMPRESSION_SELF_FACT_SLOT = os.getenv("COMPRESSION_SELF_FACT_SLOT", "false").lower() in ("1", "true", "yes")
 
@@ -1556,7 +1556,7 @@ IDENTITY_DOSE_ALL_MODES = os.getenv("IDENTITY_DOSE_ALL_MODES", "true").lower() i
 FELT_FRAME_ENABLED = os.getenv("FELT_FRAME_ENABLED", "true").lower() in ("true", "1", "yes")
 FELT_SAMPLING_ENABLED = os.getenv("FELT_SAMPLING_ENABLED", "true").lower() in ("true", "1", "yes")
 AROUSAL_TEMP_SPAN = float(
-    os.getenv("AROUSAL_TEMP_SPAN", 0.35)
+    os.getenv("AROUSAL_TEMP_SPAN", 0.0)
 )  # temp swing across arousal 0->1 (±0.175 — widened Sep 4 late: ±0.1 was a whisper; drained ~0.72, stirred ~1.0 capped)
 
 # The attention round (Sep 4 — docs/attention-round-sep4.md). Investigate
@@ -1799,13 +1799,13 @@ GPU_WATCH_REALERT_S = float(os.getenv("GPU_WATCH_REALERT_S", 600))
 # by the gaze as a "chosen" glance, the next turn states the consequence and,
 # once the view settles, whether the expectation held (pose referee).
 DECIDE_ENABLED = os.getenv("DECIDE_ENABLED", "true").lower() == "true"
-DECIDE_EVERY_N = int(os.getenv("DECIDE_EVERY_N", 3))  # quiet captions between asks
+DECIDE_EVERY_N = int(os.getenv("DECIDE_EVERY_N", 8))  # quiet captions between asks
 # Dec 8 (north-star P6): in a quiet stretch the caption turn stops restating
 # the eyes (direction / view-as-was), the paper state (only on change, then
 # every QUIET_PAPER_EVERY_N) and the place inventory. Live moments keep all of
 # it. Watch for the Oct 19 angle chant: an empty slot was once refilled with
 # invented angles. captioner/prompts._quiet_subtraction.
-QUIET_SUBTRACTION = os.getenv("QUIET_SUBTRACTION", "false").lower() in ("true", "1", "yes")
+QUIET_SUBTRACTION = os.getenv("QUIET_SUBTRACTION", "true").lower() in ("true", "1", "yes")
 QUIET_PAPER_EVERY_N = int(os.getenv("QUIET_PAPER_EVERY_N", 8))
 # Dec 11: the caption memory slot stopped carrying the machine's own old conclusions back in. "A thought you've been developing"
 # (lore) and "From yesterday:" (reflection_echo) rode ~30% of turns and were mostly self-corrections ("The empty chair is likely
