@@ -152,7 +152,7 @@ def settled_for() -> float:
     now = time.time()
     if _fixation_mode():
         if _fx_sway["rest_since"]:
-            return now - _fx_sway["rest_since"]
+            return now - max(_fx_sway["rest_since"], _micro["moved_ts"])
         return now - _last_motion_ts if _fx_sway["kind"] in ("face", "body") else 0.0
     if _hold_until > now:
         return max(0.0, now - max(_hold_base_motion_ts, _hold_t0 + _hold_ease_s))
@@ -202,6 +202,51 @@ def _held_pose(now: float, dt: float, emotion_state: str) -> tuple:
 # on a softer one; a resting place gets the hold's sway once the head is there.
 BODY_PHYSICS = {"mass": 0.3, "spring_constant": 12.0, "damping": 3.8, "tremor_amplitude": 0.0, "orbital_strength": 0.0}
 _fx_sway = {"t": 0.0, "phase": 0.0, "amp": 0.0, "dir": (1.0, 1.0), "rest_since": 0.0, "kind": "place"}
+
+# Jan 1 (artist: organic movement back in the camera, mood dependent, but
+# sparingly so the picture stays sharp): small glances off the resting point
+# and back — a quick move out, a short dwell, a slower return. Only while the
+# head is free between looks and resting: never while a look is held (clip
+# being cut, words in flight), never while following a person. A look that
+# begins mid-glance pulls it straight back, and settled_for() waits for the
+# return before the clip is cut. Per state: (glances per minute while free,
+# size in degrees).
+MICRO_GLANCE = {
+    "energized_engaged": (6.0, 4.0),
+    "alert_curious": (5.0, 3.5),
+    "calm_observant": (2.5, 2.5),
+    "quiet_detached": (1.2, 2.0),
+    "withdrawn_distant": (0.5, 1.5),
+}
+_micro = {"off": (0.0, 0.0), "target": (0.0, 0.0), "until": 0.0, "moved_ts": 0.0}
+
+
+def _micro_glance(now: float, dt: float, allowed: bool, emotion_state: str) -> tuple:
+    """The glance offset to add to the resting pose this frame."""
+    from config.config import GAZE_MICRO_GLANCES, GAZE_MICRO_RATE_MULT
+
+    m = _micro
+    if not (allowed and GAZE_MICRO_GLANCES):
+        m["target"], m["until"] = (0.0, 0.0), 0.0
+    elif m["target"] != (0.0, 0.0) and now >= m["until"]:
+        m["target"] = (0.0, 0.0)  # dwell over: come back
+    elif m["target"] == (0.0, 0.0) and abs(m["off"][0]) + abs(m["off"][1]) < 0.05:
+        rate, size = MICRO_GLANCE.get(emotion_state, MICRO_GLANCE["calm_observant"])
+        if random.random() < rate * GAZE_MICRO_RATE_MULT / 60.0 * max(0.0, min(dt, 0.1)):
+            ang = random.uniform(0, 2 * math.pi)
+            mag = size * random.uniform(0.6, 1.2)
+            m["target"] = (mag * math.cos(ang), mag * 0.6 * math.sin(ang))
+            m["until"] = now + random.uniform(0.6, 2.0)
+    out = m["target"] != (0.0, 0.0)
+    tau = 0.12 if out else 0.3  # quick out, slower back
+    k = 1.0 - math.exp(-max(0.0, min(dt, 0.1)) / tau)
+    new = (m["off"][0] + (m["target"][0] - m["off"][0]) * k, m["off"][1] + (m["target"][1] - m["off"][1]) * k)
+    if abs(new[0] - m["off"][0]) + abs(new[1] - m["off"][1]) > 0.02 or abs(new[0]) + abs(new[1]) > 0.05:
+        m["moved_ts"] = now
+    if not out and abs(new[0]) + abs(new[1]) < 0.02:
+        new = (0.0, 0.0)
+    m["off"] = new
+    return new
 
 
 def _fixation_mode() -> bool:
@@ -284,6 +329,9 @@ def _fixation_update(frame, face_box, person_bbox, emotion_state: str, now: floa
         and abs(base[0] - ps.pan_target) + abs(base[1] - ps.tilt_target) < 0.5
     )
     servo_x, servo_y = _fixation_sway(now, dt, base, resting, emotion_state)
+    gx, gy = _micro_glance(now, dt, resting and _hold_until <= now, emotion_state)
+    if gx or gy:
+        servo_x, servo_y = clamp(servo_x + gx, PAN_MIN, PAN_MAX), clamp(servo_y + gy, TILT_MIN, TILT_MAX)
     return face_box is not None, int(servo_x + 0.5), int(servo_y + 0.5)
 
 
@@ -603,6 +651,7 @@ def _attention_factor() -> float:
     except Exception:
         pass
     return 0.3 + 0.7 * _attention
+
 
 # Tracking angle awareness
 tracking_person_last_x = None
@@ -1064,7 +1113,9 @@ def _update_registry_glance(now):
     try:
         from perception.spatial_registry import spatial_registry
 
-        pick = spatial_registry.pick_glance_target(explore_weight=GAZE_GLANCE_EXPLORE_WEIGHT * _attention_factor())  # Sep 12: exploring shrinks with attention
+        pick = spatial_registry.pick_glance_target(
+            explore_weight=GAZE_GLANCE_EXPLORE_WEIGHT * _attention_factor()
+        )  # Sep 12: exploring shrinks with attention
     except Exception:
         pick = None
     if not pick:
@@ -1573,7 +1624,9 @@ def _update_gaze(frame, face_box, current_emotion_state="calm_observant", yolo_p
             state = "idle"
 
             # Check LLM zone timeout - if stuck in same zone too long, encourage exploration
-            if llm_zone_active and _attention_curious() and (now - llm_zone_set_time) > llm_zone_timeout:  # Sep 12: below ATTENTION_CURIOUS a chosen look holds
+            if (
+                llm_zone_active and _attention_curious() and (now - llm_zone_set_time) > llm_zone_timeout
+            ):  # Sep 12: below ATTENTION_CURIOUS a chosen look holds
                 print(f"[👁️] LLM zone '{llm_target_zone_pan}/{llm_target_zone_tilt}' timed out after {llm_zone_timeout:.0f}s → exploring freely")
                 llm_zone_active = False
 

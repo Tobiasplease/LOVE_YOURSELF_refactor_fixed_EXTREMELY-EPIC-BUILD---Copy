@@ -143,6 +143,16 @@ GAZE_FOLLOWUP_MEMORY = os.getenv("GAZE_FOLLOWUP_MEMORY", "true").lower() == "tru
 # Dec 30: after this many captions with no gaze line, one carries a plain line
 # about where the eyes are (no duration). 0 = only changes and duration edges.
 GAZE_STANDING_EVERY_N = int(os.getenv("GAZE_STANDING_EVERY_N", 5))
+# Jan 1: small glances off the resting point while the head is free between
+# looks (vision/gaze.py MICRO_GLANCE sets rate and size per movement state).
+# Never during a held look, so clips stay sharp. RATE_MULT scales all rates.
+GAZE_MICRO_GLANCES = os.getenv("GAZE_MICRO_GLANCES", "true").lower() == "true"
+GAZE_MICRO_RATE_MULT = float(os.getenv("GAZE_MICRO_RATE_MULT", 1.0))
+# Jan 1: where the body's movement state comes from. "engine" = the mood
+# engine (the LLM read of the machine's own captions plus a slow sine);
+# "situation" = mood/situation.py (situation, inertia, wander, daily temperament,
+# waking state). Drives gaze physics, sway, micro-glances, breathing, kinetic bus.
+MOOD_BODY_SOURCE = os.getenv("MOOD_BODY_SOURCE", "engine")
 # Dec 8: the clip's encode quality. ultrafast at x264's default CRF 23 softens
 # the frames before the server pairs them into super-frames; CRF 16 at
 # "veryfast" keeps the detail for a few ms more. Defaults are the old encode.

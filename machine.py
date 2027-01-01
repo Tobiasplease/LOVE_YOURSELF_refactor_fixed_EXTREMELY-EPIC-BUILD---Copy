@@ -210,7 +210,6 @@ def _pipeline(frame):
     return cv2.resize(frame, (CAMERA_WIDTH, CAMERA_HEIGHT), interpolation=cv2.INTER_AREA)
 
 
-
 # Set camera image quality properties
 def set_camera_property_safe(cap, prop, value, name):
     """Safely set camera property with error handling"""
@@ -699,6 +698,35 @@ if os.path.exists(_caption_monitor_script):
 debug_print("Initializing mood engine", "INIT")
 mood_engine = MoodEngine()
 _global_mood_engine = mood_engine
+from config import config as _config_module  # noqa: E402  (read live: --config_override sets attributes on it)
+
+
+def body_emotion() -> str:
+    """Jan 1: the body's movement state (gaze, breathing, kinetic bus). With
+    MOOD_BODY_SOURCE=situation it comes from mood/situation.py (caused by the
+    situation, with inertia, wander and a daily temperament) instead of the
+    mood engine's read of the machine's own captions plus a slow sine."""
+    if getattr(_config_module, "MOOD_BODY_SOURCE", "engine") == "situation":
+        try:
+            from mood import situation as _situation
+
+            return _situation.body_emotion()
+        except Exception:
+            pass
+    return body_emotion()
+
+
+def body_arousal() -> float:
+    if getattr(_config_module, "MOOD_BODY_SOURCE", "engine") == "situation":
+        try:
+            from mood import situation as _situation
+
+            return _situation.body_arousal()
+        except Exception:
+            pass
+    return mood_engine.mood_vector[1]
+
+
 # Ensure llama-server is running (the only backend since July 9 2026 —
 # the Ollama fallback was retired with mistral-nemo; the query paths
 # auto-restart the server if it dies mid-run)
@@ -765,10 +793,10 @@ if KINETIC_BUS_ENABLED:
             # PULL the emotion straight from the mood engine every supervisor
             # tick — the old push plumbing stays as redundancy, but the bus
             # never depends on it (the push path is years of accretion)
-            get_emotion=mood_engine.get_emotion_for_hand_controller,
+            get_emotion=body_emotion,
             # arousal (mood vector's 2nd axis) drives the movement sampler —
             # a calm body replays what it knows, an agitated one wanders
-            get_arousal=lambda: mood_engine.mood_vector[1],
+            get_arousal=body_arousal,
             on_log=lambda m: debug_print(m, "KINETIC"),
             gantry=_gantry_link,
         )
@@ -949,7 +977,7 @@ if previous_state:
     debug_print("Sending restored mood to hand controller", "INIT")
 
     # Direct integration - set emotion based on mood
-    emotion = mood_engine.get_emotion_for_hand_controller()
+    emotion = body_emotion()
     if kinetic_bus is not None:
         kinetic_bus.set_emotion(emotion)
     debug_print(f"Restored emotion for kinetic bus: {emotion}", "INIT")
@@ -1034,7 +1062,7 @@ def mood_update_thread(timestamp):
 
                     # Sampled AFTER analyze_mood — the push used to run one
                     # 10s tick stale (harmless only because the bus pull wins)
-                    thread_emotion = mood_engine.get_emotion_for_hand_controller()
+                    thread_emotion = body_emotion()
                     thread_mood = mood_engine.get_current_mood()
                     debug_print(f"Current emotion: {thread_emotion}, mood: {thread_mood:.2f}", "EMOTION")
 
@@ -1393,7 +1421,6 @@ try:
         if open_vocab_detector:
             open_vocab_detector.set_frame(frame)  # zero-shot object naming (settle-gated, CPU)
 
-
         # Frame buffer push moved after detection processing (see below)
 
         # Keep full resolution for preview (was: frame = cv2.resize(frame, (320, 240)))
@@ -1634,7 +1661,7 @@ try:
         person_present, pan, tilt = update_gaze(
             frame,
             face_box,
-            mood_engine.get_emotion_for_hand_controller(),
+            body_emotion(),
             yolo_person_detected=smoothed_person_detected,
             person_direction=person_direction,
             person_bbox=smoothed_bbox,
@@ -1722,7 +1749,7 @@ try:
             last_breath_direction,
             pause_start_time,
         ) = update_lung_position(
-            current_emotion_state=mood_engine.get_emotion_for_hand_controller(),
+            current_emotion_state=body_emotion(),
             person_present=person_is_present,
             delta=delta,
             lung_angle=lung_angle,
@@ -1888,7 +1915,11 @@ except Exception as _fatal:
     import traceback as _tb
 
     try:
-        log_json_entry(LogType.ERROR, {"message": f"Main loop crashed: {_fatal}", "component": "main_loop", "traceback": _tb.format_exc()}, print_message=f"[💥] Main loop crashed: {_fatal} — exiting so the supervisor restarts")
+        log_json_entry(
+            LogType.ERROR,
+            {"message": f"Main loop crashed: {_fatal}", "component": "main_loop", "traceback": _tb.format_exc()},
+            print_message=f"[💥] Main loop crashed: {_fatal} — exiting so the supervisor restarts",
+        )
     except Exception:
         print(f"[💥] Main loop crashed: {_fatal}")
     try:

@@ -19,6 +19,37 @@ The audit habit that produced it: features fail SILENTLY here — always check
 the event log / state files for evidence a subsystem is producing output,
 don't trust that code existing means code running.
 
+## LIVE Jan 1 2027 — the body moves by the situation mood; the camera glances again, sparingly
+
+Artist: organic movement back in the camera, mood dependent and sparing (the
+picture must stay sharp for the model); the mood needs more variance (chaos,
+randomness, outside factors, sometimes more sensitive); waking should set an
+initial state.
+
+- **`MOOD_BODY_SOURCE=situation`** (launcher; config default `engine`):
+  `machine.body_emotion()` / `body_arousal()` feed the gaze (physics, sway,
+  micro-glances), the breathing and the kinetic bus (temperament and its
+  movement sampler) from `mood/situation.py` instead of the mood engine's
+  read of the captions plus a slow sine. The voice does not read it.
+- **`mood/situation.py` now has:** an Ornstein-Uhlenbeck wander on both axes
+  (`MOOD_WANDER_V/A` 0.12, tau 900 s; four flat hours in test span arousal
+  0.09-0.48); a temperament per calendar day, sensitivity and volatility
+  (log-normal, 0.55-1.8, logged as `mood_temperament`) scaling event terms and
+  the wander; a time-of-day arousal curve (`MOOD_DAYCURVE`, peak mid-afternoon);
+  a waking state (`awaken`, logged `mood_awakening`: last valence carried over,
+  fading over `MOOD_WAKE_CARRY_H` 12 h, plus an arousal jolt growing with the
+  time dark, scaled by sensitivity, plus noise); labels and body states change
+  only after holding `MOOD_LABEL_HOLD_S` (60 s). Body states mapped from (v, a):
+  energized_engaged, alert_curious (also after a scare), calm_observant,
+  quiet_detached, withdrawn_distant.
+- **Micro-glances** (`vision/gaze.py` `MICRO_GLANCE`, `GAZE_MICRO_GLANCES`,
+  `GAZE_MICRO_RATE_MULT`): small glances off the resting point, quick out,
+  0.6-2 s dwell, slower back; 0.5-6 a minute and 1.5-4 degrees by body state.
+  Only while the head is free between looks and resting; never while a look is
+  held or a person followed; a look that begins mid-glance pulls it back and
+  `settled_for()` waits for the return, so clips stay settled.
+  Test: `debug/test_fixation.py`, `debug/test_situation_mood.py`.
+
 ## CHANGED Jan 1 2027 — person mode survives looking down; the gaze knows someone is out of view
 
 Run 4d383f04 (Jan 1): the presence belief held from 15:52, but the head was low

@@ -22,6 +22,7 @@ cfg.GAZE_MODE = "fixation"
 cfg.GAZE_FOLLOWUP = "act"
 STANDING_N = cfg.GAZE_STANDING_EVERY_N
 cfg.GAZE_STANDING_EVERY_N = 0  # run() asks for a line every frame; the real loop asks once per caption
+cfg.GAZE_MICRO_GLANCES = False  # random glances would disturb the deterministic checks; tested on their own below
 
 _clock = [time.time()]
 time.time = lambda: _clock[0]
@@ -179,6 +180,41 @@ check("'them' turns back to where they were", abs(pose()[0] - 80) < 3 and abs(po
 check("and says so once", any("back to where they were" in l for l in lines), lines)
 fixation.set_presence(False)
 check("no belief, no 'them' out of view", "them" not in fixation.followup_spec()["options"])
+
+# micro-glances: sparse, only while free between looks, never while held
+fixation._set("place", 95, 105, "test", _clock[0])
+cfg.GAZE_MICRO_GLANCES = True
+cfg.GAZE_MICRO_RATE_MULT = 20.0
+run(4)
+held_max = 0.0
+for i in range(int(20 * FPS)):
+    _clock[0] += 1.0 / FPS
+    gaze._hold_until = _clock[0] + 60
+    gaze.update_gaze(frame_with([], gaze.pose_at(_clock[0])), None, "energized_engaged")
+    if i > 1.5 * FPS:  # a glance under way when the hold began is pulled back first
+        held_max = max(held_max, abs(gaze._micro["off"][0]) + abs(gaze._micro["off"][1]))
+check("no glance while a look is held", held_max < 0.05, held_max)
+free_max, glanced_at = 0.0, None
+for _ in range(int(20 * FPS)):
+    _clock[0] += 1.0 / FPS
+    gaze._hold_until = 0.0
+    gaze.update_gaze(frame_with([], gaze.pose_at(_clock[0])), None, "energized_engaged")
+    off = abs(gaze._micro["off"][0]) + abs(gaze._micro["off"][1])
+    if off > free_max:
+        free_max = off
+    if off > 1.0 and glanced_at is None:
+        glanced_at = _clock[0]
+check("glances happen while free", free_max > 1.0, free_max)
+gaze._micro.update(target=(3.0, 1.0), until=_clock[0] + 5, off=(3.0, 1.0), moved_ts=_clock[0])
+gaze._hold_until = _clock[0] + 60
+settled = []
+for _ in range(int(3 * FPS)):
+    _clock[0] += 1.0 / FPS
+    gaze.update_gaze(frame_with([], gaze.pose_at(_clock[0])), None, "energized_engaged")
+    settled.append((gaze.settled_for(), abs(gaze._micro["off"][0]) + abs(gaze._micro["off"][1])))
+check("a look pulls a glance back, and counts as settled only after it", all(off < 0.05 for sf, off in settled if sf > 0.3), settled[:3])
+cfg.GAZE_MICRO_RATE_MULT = 1.0
+gaze._hold_until = 0.0
 
 spec = fixation.followup_spec()
 print("\nquestion:", spec["question"])
